@@ -16,6 +16,7 @@ namespace LightingShowcase.Rendering;
 public static class VeldridVulkanDevicePreflight
 {
     public const string ChildArgument = "--lighting-showcase-vulkan-device-test";
+    internal static string? ProbeAssemblyPath { get; set; }
 
     /// <summary>Attempts Vulkan device creation and returns the child-process exit code.</summary>
     public static int RunChildDeviceCreationTest()
@@ -67,7 +68,14 @@ public static class VeldridVulkanDevicePreflight
         };
 
         string hostName = Path.GetFileNameWithoutExtension(hostPath);
-        if (string.Equals(hostName, "dotnet", StringComparison.OrdinalIgnoreCase))
+        bool usesDotnetHost = string.Equals(hostName, "dotnet", StringComparison.OrdinalIgnoreCase);
+        if (ProbeAssemblyPath is string probeAssemblyPath)
+        {
+            if (!usesDotnetHost)
+                startInfo.FileName = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
+            startInfo.ArgumentList.Add(probeAssemblyPath);
+        }
+        else if (usesDotnetHost)
         {
             string assemblyPath = Environment.GetCommandLineArgs().FirstOrDefault() ?? string.Empty;
             if (!Path.IsPathRooted(assemblyPath))

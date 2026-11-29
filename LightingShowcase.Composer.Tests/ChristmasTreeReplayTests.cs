@@ -10,19 +10,6 @@ namespace LightingShowcase.Composer.Tests;
 
 public sealed class ChristmasTreeReplayTests
 {
-    private static string FindRepoDir(string name)
-    {
-        string? directory = AppContext.BaseDirectory;
-        for (int i = 0; i < 8 && directory != null; i++)
-        {
-            string candidate = Path.Combine(directory, name);
-            if (Directory.Exists(candidate))
-                return candidate;
-            directory = Path.GetDirectoryName(directory);
-        }
-        return Path.Combine(AppContext.BaseDirectory, name);
-    }
-
     private static int InsertSized(ComposerSceneSession session, string kind, Dictionary<string, double> parameters)
     {
         int id = session.InsertPrimitive(kind);
@@ -132,7 +119,8 @@ public sealed class ChristmasTreeReplayTests
 
         session.SetSelectedObject(null);
         CameraDefinition camera = new() { Position = new Vec3(2.17, 3.51, -6.52), Target = new Vec3(0, 2.2, 0) };
-        string screenshots = FindRepoDir("screenshots");
+        string screenshots = Path.Combine(AppContext.BaseDirectory, "screenshots");
+        Directory.CreateDirectory(screenshots);
         (ComposerRendererKind Kind, string File)[] backends =
         [
             (ComposerRendererKind.Raster, "ChristmasTree-ui-raster.png"),
