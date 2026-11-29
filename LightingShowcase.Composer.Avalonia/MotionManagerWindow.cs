@@ -218,10 +218,10 @@ internal sealed class MotionManagerWindow : Window
     }
 
     /// <summary>Reloads the object picker, preferring tracked objects on first open.</summary>
-    private void RefreshObjects(bool keepSelection)
+    public void RefreshObjects(bool keepSelection)
     {
         int? keep = keepSelection ? (objectBox.SelectedItem as ObjectChoice)?.Id : null;
-        ObjectChoice[] choices = session.GetObjectInfos()
+        ObjectChoice[] choices = session.GetAlphabeticalObjectInfos()
             .Select(static info => new ObjectChoice(info.Id, new string(' ', info.Depth * 2) + info.Name))
             .ToArray();
         objectBox.ItemsSource = choices;

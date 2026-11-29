@@ -7,6 +7,39 @@ namespace LightingShowcase.Composer.Tests;
 
 public sealed class MultiSelectTests
 {
+    [Fact]
+    public void RenameResortsObjectListsAndPreservesGeometryAndIdentity()
+    {
+        using ComposerSceneSession session = new();
+        int firstChild = session.InsertPrimitive("Cube");
+        int secondChild = session.InsertPrimitive("Plane");
+        Assert.True(session.RenameObject(firstChild, "zulu"));
+        Assert.True(session.RenameObject(secondChild, "alpha"));
+        int parent = Assert.IsType<int>(session.GroupObjects(new[] { firstChild, secondChild }, "beta"));
+        int root = session.InsertPrimitive("Cube");
+        Assert.True(session.RenameObject(root, "aardvark"));
+        Assert.True(session.SetSelectedObject(firstChild));
+        ComposerModelEvidence before = Assert.IsType<ComposerModelEvidence>(session.GetModelEvidence(firstChild));
+
+        List<ObjectTreeNode> tree = ComposerObjectTree.Build(session.GetObjectInfos());
+        Assert.Equal(new[] { root, parent }, tree.Select(node => node.Id));
+        Assert.Equal(new[] { secondChild, firstChild }, tree[1].Children.Select(node => node.Id));
+
+        Assert.True(session.RenameObject(firstChild, "  Acorn  "));
+        Assert.False(session.RenameObject(firstChild, "Acorn"));
+        Assert.False(session.RenameObject(firstChild, " "));
+        Assert.Equal("Acorn", session.GetObjectState(firstChild)!.Name);
+        Assert.Equal(firstChild, session.SelectedObjectId);
+        Assert.Equal(before, session.GetModelEvidence(firstChild));
+        Assert.Equal(new[] { root, firstChild, secondChild, parent }, session.GetAlphabeticalObjectInfos().Select(info => info.Id));
+        Assert.Equal(new[] { firstChild, secondChild }, ComposerObjectTree.Build(session.GetObjectInfos())[1].Children.Select(node => node.Id));
+
+        session.Undo();
+        Assert.Equal("zulu", session.GetObjectState(firstChild)!.Name);
+        session.Redo();
+        Assert.Equal("Acorn", session.GetObjectState(firstChild)!.Name);
+    }
+
     private static void Place(ComposerSceneSession session, int id, Vec3 center)
     {
         Aabb? bounds = session.GetTransformTargetBounds(id);

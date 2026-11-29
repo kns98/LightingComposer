@@ -229,6 +229,12 @@ internal sealed class ComposerDialogController : IDisposable
         lightEditorWindow?.RefreshFromScene(session.SelectedLightIndex);
     }
 
+    public void RefreshObjectPickers()
+    {
+        lightEditorWindow?.RefreshAimTargets();
+        motionManagerWindow?.RefreshObjects(keepSelection: true);
+    }
+
     /// <summary>Closes the open light editor window.</summary>
     public void CloseLightEditor()
     {

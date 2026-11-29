@@ -52,6 +52,7 @@ internal sealed class ComposerSelectionController
     private readonly Func<ComposerSelectionMode> selectedMode;
     private readonly Action<ComposerSelectionMode> selectMode;
     private readonly Action updateHistory;
+    private readonly Func<int, Task> renameObject;
 
     private readonly HashSet<int> expandedObjectIds = new();
     private readonly Dictionary<int, int> trianglePageOffsets = new();
@@ -93,7 +94,8 @@ internal sealed class ComposerSelectionController
         Button deleteButton,
         Func<ComposerSelectionMode> selectedMode,
         Action<ComposerSelectionMode> selectMode,
-        Action updateHistory)
+        Action updateHistory,
+        Func<int, Task> renameObject)
     {
         this.session = session;
         this.renderer = renderer;
@@ -125,6 +127,7 @@ internal sealed class ComposerSelectionController
         this.selectedMode = selectedMode;
         this.selectMode = selectMode;
         this.updateHistory = updateHistory;
+        this.renameObject = renameObject;
     }
 
     public int? ActiveObjectId
@@ -309,6 +312,9 @@ internal sealed class ComposerSelectionController
                 : Brushes.Transparent
         };
         select.Click += (_, _) => SelectObject(node.Id, controlHeld);
+        MenuItem rename = new() { Header = "_Rename…" };
+        rename.Click += async (_, _) => await renameObject(node.Id);
+        select.ContextMenu = new ContextMenu { ItemsSource = new[] { rename } };
         row.Children.Add(select);
         Grid.SetColumn(select, 1);
         branch.Children.Add(row);

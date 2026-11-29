@@ -76,6 +76,8 @@ Requires the .NET 10 SDK and, for Vulkan modes, a Vulkan-capable driver. When a 
 
 ## Controls
 
+Scene objects are listed alphabetically. Select an object and press **F2** or choose **Object → Rename…**. You can also right-click any object in the scene tree and choose **Rename…**.
+
 `1/2/3/4` selection modes; `G/R/S` gizmos; drag axes or handles (Shift precise, Ctrl snap); right-drag orbit, middle-drag pan, wheel zoom; `F` frame, `Ctrl+D` duplicate, `Ctrl+G` group, `Delete`, `Ctrl+Z/Y` undo/redo; right-click a face for Extrude/Inset; Ctrl-click multi-selects.
 
 ## Docs

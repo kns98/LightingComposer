@@ -27,7 +27,6 @@ internal sealed class ComposerCommandCoordinator
     private readonly TextBlock detailsText;
     private readonly ComboBox selectionModeBox;
     private readonly ComboBox primitiveBox;
-    private readonly IReadOnlyList<string> primitiveChoices;
     private readonly Func<string> selectedRendererDescription;
     private readonly Action<bool, string?> setBusy;
     private readonly Action updateHistory;
@@ -49,7 +48,6 @@ internal sealed class ComposerCommandCoordinator
         TextBlock detailsText,
         ComboBox selectionModeBox,
         ComboBox primitiveBox,
-        IReadOnlyList<string> primitiveChoices,
         Func<string> selectedRendererDescription,
         Action<bool, string?> setBusy,
         Action updateHistory,
@@ -69,7 +67,6 @@ internal sealed class ComposerCommandCoordinator
         this.detailsText = detailsText;
         this.selectionModeBox = selectionModeBox;
         this.primitiveBox = primitiveBox;
-        this.primitiveChoices = primitiveChoices;
         this.selectedRendererDescription = selectedRendererDescription;
         this.setBusy = setBusy;
         this.updateHistory = updateHistory;
@@ -197,7 +194,7 @@ internal sealed class ComposerCommandCoordinator
     /// <summary>Adds the selected primitive to the scene and opens its parameter editor.</summary>
     public async Task AddPrimitiveAsync()
     {
-        string primitiveName = primitiveBox.SelectedItem as string ?? primitiveChoices[0];
+        string primitiveName = primitiveBox.SelectedItem as string ?? "Plane";
         int? insertedId = null;
         try
         {

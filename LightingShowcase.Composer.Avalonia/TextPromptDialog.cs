@@ -8,13 +8,13 @@ namespace LightingShowcase.Composer;
 internal sealed class TextPromptDialog : Window
 {
     /// <summary>Asks for one line of text and returns it, or null when cancelled.</summary>
-    public static Task<string?> AskAsync(Window owner, string title, string label, string confirmText = "OK")
+    public static Task<string?> AskAsync(Window owner, string title, string label, string confirmText = "OK", string? initialText = null)
     {
-        TextPromptDialog dialog = new(title, label, confirmText);
+        TextPromptDialog dialog = new(title, label, confirmText, initialText);
         return dialog.ShowDialog<string?>(owner);
     }
 
-    private TextPromptDialog(string title, string label, string confirmText)
+    private TextPromptDialog(string title, string label, string confirmText, string? initialText)
     {
         Title = title;
         Width = 360;
@@ -22,7 +22,7 @@ internal sealed class TextPromptDialog : Window
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        TextBox input = new() { MinWidth = 280, HorizontalAlignment = HorizontalAlignment.Stretch };
+        TextBox input = new() { Text = initialText, MinWidth = 280, HorizontalAlignment = HorizontalAlignment.Stretch };
         Button confirm = new() { Content = confirmText, IsDefault = true, MinWidth = 78, HorizontalAlignment = HorizontalAlignment.Right };
         confirm.Click += (_, _) => Close(input.Text);
         Button cancel = new() { Content = "Cancel", IsCancel = true, MinWidth = 78, HorizontalAlignment = HorizontalAlignment.Right };
@@ -38,6 +38,10 @@ internal sealed class TextPromptDialog : Window
         stack.Children.Add(buttons);
 
         Content = new Border { Padding = new Avalonia.Thickness(16), Child = stack };
-        Opened += (_, _) => input.Focus();
+        Opened += (_, _) =>
+        {
+            input.Focus();
+            input.SelectAll();
+        };
     }
 }

@@ -527,13 +527,13 @@ internal sealed class LightEditorWindow : Window
     }
 
     /// <summary>Reloads the aim-target list from scene objects that contain geometry.</summary>
-    private void RefreshAimTargets()
+    public void RefreshAimTargets()
     {
         int previousTargetId = aimObjectBox.SelectedIndex >= 0 && aimObjectBox.SelectedIndex < aimTargets.Count
             ? aimTargets[aimObjectBox.SelectedIndex].Id
             : -1;
 
-        aimTargets = session.GetObjectInfos()
+        aimTargets = session.GetAlphabeticalObjectInfos()
             .Where(info => info.TriangleCount > 0)
             .ToArray();
 
@@ -547,6 +547,7 @@ internal sealed class LightEditorWindow : Window
         if (selectedIndex < 0 && aimTargets.Count > 0)
             selectedIndex = 0;
         aimObjectBox.SelectedIndex = selectedIndex;
+        UpdateKindFieldState();
     }
 
     /// <summary>Fills the direction fields with a normalized vector toward the chosen object.</summary>

@@ -26,6 +26,22 @@ internal interface IFullRendererInvalidationEditCommand
 {
 }
 
+internal sealed record ObjectRenameEditCommand(int ObjectId, string OldName, string NewName, int? SelectionId) : IComposerEditCommand
+{
+    public string Description => "Rename object";
+    public int? UndoSelectionId => SelectionId;
+    public int? RedoSelectionId => SelectionId;
+
+    public void Undo(Scene scene) => SetName(scene, OldName);
+    public void Redo(Scene scene) => SetName(scene, NewName);
+
+    private void SetName(Scene scene, string name)
+    {
+        if (scene.GroupById(ObjectId) is SceneObjectGroup group)
+            group.Name = name;
+    }
+}
+
 /// <summary>
 /// Immutable references to the original triangle objects in one subtree. Triangle
 /// is immutable, so retaining references is substantially cheaper than cloning

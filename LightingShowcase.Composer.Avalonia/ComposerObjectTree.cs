@@ -12,14 +12,16 @@ namespace LightingShowcase.Composer;
 internal sealed class ObjectTreeNode
 {
     /// <summary>Initializes a tree node with its id, label, and local triangle count.</summary>
-    public ObjectTreeNode(int id, string label, int localTriangleCount)
+    public ObjectTreeNode(int id, string name, string label, int localTriangleCount)
     {
         Id = id;
+        Name = name;
         Label = label;
         LocalTriangleCount = localTriangleCount;
     }
 
     public int Id { get; }
+    public string Name { get; }
     public string Label { get; }
     public int LocalTriangleCount { get; }
     public List<ObjectTreeNode> Children { get; } = new();
@@ -40,6 +42,7 @@ internal static class ComposerObjectTree
         {
             ObjectTreeNode node = new(
                 info.Id,
+                info.Name,
                 info.ChildCount > 0
                     ? $"{(info.Visible ? "●" : "○")} {info.Name}  [{info.TriangleCount:N0} tris, {info.ChildCount} children]"
                     : $"{(info.Visible ? "●" : "○")} {info.Name}  [{info.TriangleCount:N0} tris]",
@@ -60,7 +63,19 @@ internal static class ComposerObjectTree
                 ancestors[depth] = node;
         }
 
+        SortSiblings(roots);
         return roots;
+    }
+
+    private static void SortSiblings(List<ObjectTreeNode> nodes)
+    {
+        nodes.Sort((left, right) =>
+        {
+            int byName = StringComparer.CurrentCultureIgnoreCase.Compare(left.Name, right.Name);
+            return byName == 0 ? left.Id.CompareTo(right.Id) : byName;
+        });
+        foreach (ObjectTreeNode node in nodes)
+            SortSiblings(node.Children);
     }
 
     /// <summary>Finds the node with the given id by searching the tree recursively.</summary>

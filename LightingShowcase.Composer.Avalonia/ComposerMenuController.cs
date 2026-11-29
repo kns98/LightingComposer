@@ -55,6 +55,8 @@ internal sealed class ComposerMenuController
     private readonly MenuItem deleteMenuItem;
     private readonly MenuItem parametersMenuItem;
     private readonly MenuItem materialMenuItem;
+    private readonly MenuItem renameMenuItem;
+    private readonly Func<bool> canRename;
     private readonly MenuItem applyTransformMenuItem;
     private readonly MenuItem frameSelectedMenuItem;
     private readonly MenuItem resetTransformMenuItem;
@@ -114,6 +116,8 @@ internal sealed class ComposerMenuController
         Func<Task> delete,
         Func<Task> parameters,
         Func<Task> material,
+        Func<Task> rename,
+        Func<bool> canRename,
         Func<Task> applyTransform,
         Func<Task> resetTransform,
         Func<Task> frameSelected,
@@ -168,6 +172,8 @@ internal sealed class ComposerMenuController
         deleteMenuItem = MenuCommand("_Delete", delete);
         parametersMenuItem = MenuCommand("_Parameters…", parameters);
         materialMenuItem = MenuCommand("_Material…", material);
+        renameMenuItem = MenuCommand("_Rename…", rename);
+        this.canRename = canRename;
         applyTransformMenuItem = MenuCommand("_Apply transform", applyTransform);
         resetTransformMenuItem = MenuCommand("_Reset transform", resetTransform);
         frameSelectedMenuItem = MenuCommand("_Frame selected", frameSelected);
@@ -211,7 +217,7 @@ internal sealed class ComposerMenuController
         MenuItem objectMenu = new()
         {
             Header = "_Object",
-            ItemsSource = new object[] { parametersMenuItem, materialMenuItem, new Separator(), applyTransformMenuItem, resetTransformMenuItem, frameSelectedMenuItem }
+            ItemsSource = new object[] { renameMenuItem, parametersMenuItem, materialMenuItem, new Separator(), applyTransformMenuItem, resetTransformMenuItem, frameSelectedMenuItem }
         };
         MenuItem selectionMenu = new() { Header = "_Selection mode", ItemsSource = selectionModeMenuItems.Cast<object>().ToArray() };
         MenuItem gizmoMenu = new() { Header = "_Transform gizmo", ItemsSource = gizmoModeMenuItems.Cast<object>().ToArray() };
@@ -257,6 +263,7 @@ internal sealed class ComposerMenuController
         deleteMenuItem.IsEnabled = deleteButton.IsEnabled;
         parametersMenuItem.IsEnabled = parametersButton.IsEnabled;
         materialMenuItem.IsEnabled = materialButton.IsEnabled;
+        renameMenuItem.IsEnabled = canRename();
         applyTransformMenuItem.IsEnabled = applyButton.IsEnabled;
         frameSelectedMenuItem.IsEnabled = frameButton.IsEnabled;
         resetTransformMenuItem.IsEnabled = resetTransformButton.IsEnabled;

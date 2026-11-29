@@ -95,15 +95,15 @@ internal sealed class ComposerWindow : Window
 
     private readonly string[] primitiveChoices =
     [
-        "Plane",
-        "Cube",
         "Circle",
-        "UV Sphere",
-        "Icosphere",
-        "Cylinder",
         "Cone",
+        "Cube",
+        "Cylinder",
+        "Grid",
+        "Icosphere",
+        "Plane",
         "Torus",
-        "Grid"
+        "UV Sphere"
     ];
 
     private readonly ComposerSceneSession session = new();
@@ -264,7 +264,7 @@ internal sealed class ComposerWindow : Window
         {
             Name = "PrimitivePicker",
             ItemsSource = primitiveChoices,
-            SelectedIndex = 0,
+            SelectedItem = "Plane",
             MinWidth = 96
         };
         statusText = new TextBlock
@@ -401,6 +401,8 @@ internal sealed class ComposerWindow : Window
             UndoAsync, RedoAsync, DuplicateSelectedAsync, GroupSelectedAsync, UngroupSelectedAsync, DeleteSelectedAsync,
             () => { OpenPrimitiveParameters(); return Task.CompletedTask; },
             () => { OpenMaterialEditor(); return Task.CompletedTask; },
+            RenameSelectedObjectAsync,
+            () => nameBox.IsEnabled && selectionModeBox.IsEnabled,
             ApplyInspectorAsync, ResetSelectedTransformAsync,
             () => { FrameSelected(); return Task.CompletedTask; },
             async index => { primitiveBox.SelectedIndex = index; await AddPrimitiveAsync(); },
@@ -428,7 +430,8 @@ internal sealed class ComposerWindow : Window
             duplicateButton, groupButton, ungroupButton, deleteButton,
             () => SelectedSelectionMode,
             SelectSelectionMode,
-            UpdateHistoryButtons);
+            UpdateHistoryButtons,
+            RenameObjectAsync);
 
         transformController = new ComposerTransformController(
             session, renderController, selectionController, dialogController, viewport, pathText, statusText,
@@ -441,7 +444,7 @@ internal sealed class ComposerWindow : Window
 
         commandCoordinator = new ComposerCommandCoordinator(
             session, fileController, sceneCommandController, renderController, dialogController, selectionController,
-            pathText, statusText, detailsText, selectionModeBox, primitiveBox, primitiveChoices,
+            pathText, statusText, detailsText, selectionModeBox, primitiveBox,
             () => SelectedRenderer.Description,
             SetBusy, UpdateHistoryButtons, transformController.ClearTransformTextBoxes, OpenPrimitiveParameters,
             ReportOperationFailure, lifetimeCancellation.Token);
@@ -717,6 +720,7 @@ private async Task OpenRenderSettingsAsync()
         await commandCoordinator.UndoAsync();
         dialogController.RefreshLightEditor();
         dialogController.RefreshCameraManager();
+        dialogController.RefreshObjectPickers();
     }
 
     /// <summary>Redoes the last undone edit and refreshes the light editor.</summary>
@@ -725,6 +729,7 @@ private async Task OpenRenderSettingsAsync()
         await commandCoordinator.RedoAsync();
         dialogController.RefreshLightEditor();
         dialogController.RefreshCameraManager();
+        dialogController.RefreshObjectPickers();
     }
 
     /// <summary>Groups the selected objects into a new parent group.</summary>
@@ -738,6 +743,30 @@ private async Task OpenRenderSettingsAsync()
 
     /// <summary>Deletes the selected objects.</summary>
     private Task DeleteSelectedAsync() => commandCoordinator.DeleteSelectedAsync();
+
+    private Task RenameSelectedObjectAsync() => nameBox.IsEnabled && selectionController.ActiveObjectId is int id
+        ? RenameObjectAsync(id)
+        : Task.CompletedTask;
+
+    private async Task RenameObjectAsync(int id)
+    {
+        if (!selectionModeBox.IsEnabled || session.GetObjectState(id) is not ComposerObjectState item)
+            return;
+
+        string? name = await TextPromptDialog.AskAsync(this, "Rename object", "Object name", "Rename", item.Name);
+        if (name == null || !session.RenameObject(id, name))
+            return;
+
+        pathText.Text = "Untitled composition (modified)";
+        selectionController.RefreshObjectTree(syncSessionSelection: false);
+        dialogController.RefreshObjectPickers();
+        if (renderController.IsMeasuring)
+        {
+            ClearMeasurement();
+            _ = renderController.RequestRenderAsync(interactive: false);
+        }
+        statusText.Text = $"Renamed '{item.Name}' to '{name.Trim()}'.";
+    }
 
     /// <summary>Moves the camera to frame the current selection.</summary>
     private void FrameSelected() => selectionController.FrameSelected();
@@ -1677,6 +1706,12 @@ private async Task OpenRenderSettingsAsync()
         }
         if (e.Source is not TextBox)
         {
+            if (e.Key == Key.F2)
+            {
+                _ = RenameSelectedObjectAsync();
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Delete)
             {
                 _ = DeleteSelectedAsync();

@@ -92,6 +92,10 @@ internal sealed partial class ComposerSceneSession : IDisposable
     /// <summary>Returns the object hierarchy rows for the current scene.</summary>
     public IReadOnlyList<SceneObjectInfo> GetObjectInfos() => document.GetObjectInfos();
 
+    public IEnumerable<SceneObjectInfo> GetAlphabeticalObjectInfos() => GetObjectInfos()
+        .OrderBy(info => info.Name, StringComparer.CurrentCultureIgnoreCase)
+        .ThenBy(info => info.Id);
+
     /// <summary>Returns a labeled page of local triangles for the given group.</summary>
     public IReadOnlyList<ComposerTriangleInfo> GetTriangleInfos(int groupId, int offset, int count)
     {
@@ -594,6 +598,30 @@ internal sealed partial class ComposerSceneSession : IDisposable
                 baseName,
                 format,
                 cancellationToken);
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>Changes an object's name without altering its geometry or transform.</summary>
+    public bool RenameObject(int id, string name)
+    {
+        sceneGate.Wait();
+        try
+        {
+            SceneObjectGroup? group = document.FindObject(id);
+            if (group == null)
+                return false;
+
+            string previousName = group.Name;
+            if (!document.RenameObject(id, name))
+                return false;
+
+            editHistory.PushApplied(new ObjectRenameEditCommand(id, previousName, group.Name, selectedObjectId));
+            ScenePath = null;
+            return true;
         }
         finally
         {
