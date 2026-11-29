@@ -40,6 +40,16 @@ Define cameras in **Render → Cameras…**, keyframe motion in **Render → Mot
 
 See [Animation Studio](docs/ANIMATION_STUDIO.md) for the full workflow.
 
+### Foot Ball
+
+![Foot Ball animation. Two stick figures pass and shoot past the goalkeeper, then celebrate as the scoreboard changes to 1–0.](models/FootBall/foot-ball.gif)
+
+An original 30-second stick-figure football film at 640×360 and 12 fps. Five shots follow the kickoff, a pass, the run toward goal, the shot past the diving goalkeeper, and the celebration. Open the [editable Animation Studio scene](models/FootBall/FootBall.lscene) to inspect the cameras and motion tracks.
+
+```bash
+./run.sh render ./models/FootBall/FootBall.lscene --timeline
+```
+
 ### Render times
 
 AMD Ryzen 3 7320U (8 threads), AMD Radeon integrated graphics, 8 GB RAM, Windows 11, .NET 10. Steady-state time per frame (median; first frame excluded as one-time scene upload).
