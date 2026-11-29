@@ -54,7 +54,7 @@ public sealed class MovieRendererTests
 
             Assert.Equal(4, result.FrameCount);
             Assert.Equal(4, result.PngPaths.Count);
-            Assert.True(result.GifPath.EndsWith("take.gif", StringComparison.Ordinal));
+            Assert.EndsWith("take.gif", result.GifPath, StringComparison.Ordinal);
             foreach (string png in result.PngPaths)
                 Assert.True(File.Exists(png));
             Assert.True(File.Exists(result.GifPath));
@@ -65,6 +65,59 @@ public sealed class MovieRendererTests
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExportWritesOnlySelectedFormatAtConfiguredDimensions(bool gif)
+    {
+        using TemporaryOutput directory = new();
+        Scene scene = TestScene(out int boxId);
+        (IReadOnlyList<StudioFrame> frames, MovieSettings settings) = TestTimeline(scene, boxId);
+        settings.Width = 65;
+        settings.Height = 41;
+        IReadOnlyList<StudioFrame> selectedFrames = gif ? frames : [frames[2]];
+        int rendered = 0;
+
+        MovieRenderResult result = MovieRenderer.RenderTimeline(
+            scene, selectedFrames, scene.MotionTracks, settings, directory.Path,
+            _ => new RenderImage(65, 41, Enumerable.Repeat(rendered++ % 2 == 0 ? 0xff0000ffu : 0xff00ff00u, 65 * 41).ToArray()),
+            (_, _, _) => { }, CancellationToken.None, gif ? MovieOutput.Gif : MovieOutput.Png);
+
+        string file = Assert.Single(Directory.GetFiles(directory.Path));
+        using FileStream stream = File.OpenRead(file);
+        if (gif)
+        {
+            Assert.Empty(result.PngPaths);
+            Assert.Equal(file, result.GifPath);
+            Assert.Equal(4, result.FrameCount);
+            int decoded = 0;
+            foreach (var frame in StbImageSharp.ImageResult.AnimatedGifFramesFromStream(stream, StbImageSharp.ColorComponents.RedGreenBlueAlpha))
+            {
+                Assert.Equal(65, frame.Width);
+                Assert.Equal(41, frame.Height);
+                Assert.Equal(decoded % 2 == 0 ? 255 : 0, frame.Data[0]);
+                Assert.Equal(decoded % 2 == 0 ? 0 : 255, frame.Data[1]);
+                decoded++;
+            }
+            Assert.Equal(4, decoded);
+        }
+        else
+        {
+            Assert.Null(result.GifPath);
+            Assert.EndsWith("take.frame-0003.png", Assert.Single(result.PngPaths));
+            var image = StbImageSharp.ImageResult.FromStream(stream, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+            Assert.Equal(65, image.Width);
+            Assert.Equal(41, image.Height);
+            Assert.Equal(255, image.Data[0]);
+        }
+    }
+
+    private sealed class TemporaryOutput : IDisposable
+    {
+        public string Path { get; } = Directory.CreateTempSubdirectory("composer-export-").FullName;
+        public void Dispose() => Directory.Delete(Path, recursive: true);
     }
 
     [Fact]
@@ -86,6 +139,7 @@ public sealed class MovieRendererTests
                 scene, frames, scene.MotionTracks, settings, directory,
                 RenderStub, (_, _, _) => { }, cts.Token));
             Assert.Equal(Vec3.Zero, scene.GroupById(boxId)!.Position);
+            Assert.Empty(Directory.GetFiles(directory));
         }
         finally
         {

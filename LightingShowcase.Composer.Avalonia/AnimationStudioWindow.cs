@@ -29,6 +29,11 @@ internal sealed class AnimationStudioWindow : Window
         public override string ToString() => RenderRequest.BackendName(Backend);
     }
 
+    private sealed record ExportChoice(string Label, MovieOutput Output, bool CurrentFrame = false)
+    {
+        public override string ToString() => Label;
+    }
+
     private sealed record KeyframeChoice(MotionKeyframe Key)
     {
         /// <summary>Returns the keyframe label for list display.</summary>
@@ -54,8 +59,8 @@ internal sealed class AnimationStudioWindow : Window
     private readonly TextBlock frameLabel;
     private readonly Button playButton;
     private readonly TextBox fpsBox;
-    private readonly TextBox widthBox;
-    private readonly TextBox heightBox;
+    private readonly TextBlock renderSizeLabel;
+    private readonly ComboBox exportBox;
     private readonly ComboBox backendBox;
     private readonly TextBox samplesBox;
     private readonly TextBox bouncesBox;
@@ -117,8 +122,19 @@ internal sealed class AnimationStudioWindow : Window
         frameLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, MinWidth = 150 };
         playButton = NewButton("Play");
         fpsBox = SmallNumberBox();
-        widthBox = SmallNumberBox();
-        heightBox = SmallNumberBox();
+        renderSizeLabel = new TextBlock { Name = "StudioRenderSize", VerticalAlignment = VerticalAlignment.Center };
+        exportBox = new ComboBox
+        {
+            Name = "StudioExportFormat",
+            ItemsSource = new ExportChoice[]
+            {
+                new("Current frame (PNG)", MovieOutput.Png, CurrentFrame: true),
+                new("PNG sequence", MovieOutput.Png),
+                new("Animated GIF", MovieOutput.Gif),
+                new("PNG sequence + GIF", MovieOutput.PngAndGif)
+            },
+            SelectedIndex = 3
+        };
         backendBox = new ComboBox
         {
             ItemsSource = new[]
@@ -136,11 +152,12 @@ internal sealed class AnimationStudioWindow : Window
         exposureBox = SmallNumberBox();
         outputNameBox = new TextBox { MinWidth = 140 };
         outputDirLabel = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.76, FontSize = 12 };
-        renderButton = NewButton("Render movie");
+        renderButton = NewButton("Export");
+        renderButton.Name = "StudioExport";
         cancelButton = NewButton("Cancel");
         cancelButton.IsEnabled = false;
         progressBar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 14, HorizontalAlignment = HorizontalAlignment.Stretch };
-        statusText = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.76, FontSize = 12 };
+        statusText = new TextBlock { Name = "StudioExportStatus", TextWrapping = TextWrapping.Wrap, Opacity = 0.76, FontSize = 12 };
         mainPanel = new StackPanel { Spacing = 12 };
 
         playTimer = new DispatcherTimer();
@@ -177,7 +194,7 @@ internal sealed class AnimationStudioWindow : Window
         });
         mainPanel.Children.Add(new TextBlock
         {
-            Text = "Set up named cameras, arrange them into shots, keyframe object motion on the global timeline, and render the movie.",
+            Text = "Arrange camera shots, keyframe object motion, and export stills or an animation.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.78
         });
@@ -262,12 +279,13 @@ internal sealed class AnimationStudioWindow : Window
         Grid.SetColumn(manageMotion, 1);
         mainPanel.Children.Add(motionRow);
 
-        mainPanel.Children.Add(Heading("Movie settings"));
+        mainPanel.Children.Add(Heading("Export settings"));
         Grid settings = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,*"), ColumnSpacing = 8, RowSpacing = 6 };
         AddField(settings, "FPS", fpsBox, 0, 0);
         AddField(settings, "Output", outputNameBox, 0, 2);
-        AddField(settings, "Width", widthBox, 1, 0);
-        AddField(settings, "Height", heightBox, 1, 2);
+        AddField(settings, "Format", exportBox, 1, 0);
+        AddField(settings, "Render size", renderSizeLabel, 1, 2);
+        ToolTip.SetTip(renderSizeLabel, "Width and height from Render → Settings for the active viewport renderer.");
         AddField(settings, "Backend", backendBox, 2, 0);
         AddField(settings, "Samples", samplesBox, 2, 2);
         AddField(settings, "Bounces", bouncesBox, 3, 0);
@@ -275,7 +293,7 @@ internal sealed class AnimationStudioWindow : Window
         mainPanel.Children.Add(settings);
         Grid dirRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         dirRow.Children.Add(outputDirLabel);
-        Button changeDir = Tip(NewButton("Change…"), "Chooses the output folder for PNGs and the GIF.");
+        Button changeDir = Tip(NewButton("Change…"), "Chooses the export folder.");
         changeDir.Click += async (_, _) => await ChangeOutputDirectoryAsync();
         dirRow.Children.Add(changeDir);
         Grid.SetColumn(changeDir, 1);
@@ -283,7 +301,7 @@ internal sealed class AnimationStudioWindow : Window
 
         StackPanel footer = new() { Spacing = 6 };
         Grid renderRow = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 8 };
-        renderButton.Click += async (_, _) => await RenderMovieAsync();
+        renderButton.Click += async (_, _) => await ExportAsync();
         renderRow.Children.Add(renderButton);
         cancelButton.Click += (_, _) => renderCts?.Cancel();
         renderRow.Children.Add(cancelButton);
@@ -293,23 +311,16 @@ internal sealed class AnimationStudioWindow : Window
         footer.Children.Add(renderRow);
         footer.Children.Add(statusText);
 
-        return new Border
+        ScrollViewer scroll = new()
         {
-            Padding = new Thickness(16),
-            Child = new StackPanel
-            {
-                Spacing = 8,
-                Children =
-                {
-                    new ScrollViewer
-                    {
-                        Content = mainPanel,
-                        VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
-                    },
-                    footer
-                }
-            }
+            Content = mainPanel,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
         };
+        Grid layout = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8 };
+        layout.Children.Add(scroll);
+        layout.Children.Add(footer);
+        Grid.SetRow(footer, 1);
+        return new Border { Padding = new Thickness(16), Child = layout };
     }
 
     /// <summary>Creates a right-aligned numeric text box.</summary>
@@ -375,6 +386,7 @@ internal sealed class AnimationStudioWindow : Window
         RefreshShotList();
         RefreshScrubRange();
         RefreshOutputLabel();
+        RefreshRenderSize(currentOptions());
         if (!settingsLoaded)
         {
             LoadSettingsEditors();
@@ -426,8 +438,6 @@ internal sealed class AnimationStudioWindow : Window
     private void LoadSettingsEditors()
     {
         fpsBox.Text = state.Settings.Fps.ToString(CultureInfo.InvariantCulture);
-        widthBox.Text = state.Settings.Width.ToString(CultureInfo.InvariantCulture);
-        heightBox.Text = state.Settings.Height.ToString(CultureInfo.InvariantCulture);
         samplesBox.Text = state.Settings.Samples.ToString(CultureInfo.InvariantCulture);
         bouncesBox.Text = state.Settings.Bounces.ToString(CultureInfo.InvariantCulture);
         exposureBox.Text = state.Settings.Exposure.ToString("0.######", CultureInfo.InvariantCulture);
@@ -647,14 +657,15 @@ internal sealed class AnimationStudioWindow : Window
     }
 
     /// <summary>Reads and validates the movie settings editors.</summary>
-    private bool TryReadSettings(out MovieSettings settings)
+    private void RefreshRenderSize(ComposerRenderOptions options) =>
+        renderSizeLabel.Text = $"{options.Width} × {options.Height}";
+
+    private bool TryReadSettings(ComposerRenderOptions options, out MovieSettings settings)
     {
         settings = new MovieSettings();
         if (backendBox.SelectedItem is BackendChoice backend)
             settings.Backend = backend.Backend;
         if (!TryInt(fpsBox.Text, 1, 50, out int fps)
-            || !TryInt(widthBox.Text, 1, 32768, out int width)
-            || !TryInt(heightBox.Text, 1, 32768, out int height)
             || !TryInt(samplesBox.Text, 1, 4096, out int samples)
             || !TryInt(bouncesBox.Text, 0, 8, out int bounces)
             || !TryDouble(exposureBox.Text, out double exposure))
@@ -663,8 +674,8 @@ internal sealed class AnimationStudioWindow : Window
             return false;
         }
         settings.Fps = fps;
-        settings.Width = width;
-        settings.Height = height;
+        settings.Width = options.Width;
+        settings.Height = options.Height;
         settings.Samples = samples;
         settings.Bounces = bounces;
         settings.Exposure = exposure;
@@ -691,7 +702,11 @@ internal sealed class AnimationStudioWindow : Window
             if (!string.IsNullOrWhiteSpace(sceneDirectory))
                 return sceneDirectory;
         }
-        return Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        string videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        if (!string.IsNullOrWhiteSpace(videos))
+            return videos;
+        string homeDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return string.IsNullOrWhiteSpace(homeDirectory) ? Environment.CurrentDirectory : homeDirectory;
     }
 
     /// <summary>Lets the user pick the output folder.</summary>
@@ -707,7 +722,7 @@ internal sealed class AnimationStudioWindow : Window
         {
             folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "Choose the movie output folder",
+                Title = "Choose the export folder",
                 AllowMultiple = false
             });
         }
@@ -723,33 +738,58 @@ internal sealed class AnimationStudioWindow : Window
         RefreshOutputLabel();
     }
 
-    /// <summary>Renders the timeline to a PNG sequence plus a GIF.</summary>
-    private async Task RenderMovieAsync()
+    /// <summary>Exports the current frame or the full timeline using the selected format.</summary>
+    private async Task ExportAsync()
     {
         if (rendering)
             return;
-        if (!TryReadSettings(out MovieSettings? settings) || settings == null)
+        if (exportBox.SelectedItem is not ExportChoice export)
             return;
-        session.UpdateMovieSettings(settings);
-        markModified();
+        ComposerRenderOptions options = currentOptions();
+        if (!TryReadSettings(options, out MovieSettings settings))
+            return;
         RefreshAll();
+        StudioState exportState = state;
         IReadOnlyList<StudioFrame> frames;
         try
         {
-            frames = StudioTimeline.ResolveFrames(state.Cameras, state.Shots);
+            frames = StudioTimeline.ResolveFrames(exportState.Cameras, exportState.Shots);
         }
         catch (Exception ex)
         {
             statusText.Text = ex.Message;
             return;
         }
-        if (frames.Count == 0)
+        if (!session.HasRenderableScene)
+        {
+            statusText.Text = "Add or open a model before exporting.";
+            return;
+        }
+        IReadOnlyList<MotionTrack> tracks = exportState.Tracks;
+        if (export.CurrentFrame)
+        {
+            if (frames.Count > 0)
+                frames = [frames[Math.Clamp(scrubFrame, 0, frames.Count - 1)]];
+            else
+            {
+                CameraDefinition view = session.Camera.Snapshot();
+                if (!session.Camera.UsesViewFieldOfView)
+                    view.FieldOfViewDegrees = options.FieldOfViewDegrees;
+                frames = [new StudioFrame(0, 0, view)];
+                tracks = Array.Empty<MotionTrack>();
+            }
+        }
+        else if (frames.Count == 0)
         {
             statusText.Text = "Add a shot to the timeline first.";
             return;
         }
 
         StopPlayback();
+        session.UpdateMovieSettings(settings);
+        markModified();
+        state = exportState with { Settings = settings };
+        RefreshScrubRange();
         rendering = true;
         mainPanel.IsEnabled = false;
         renderButton.IsEnabled = false;
@@ -761,7 +801,6 @@ internal sealed class AnimationStudioWindow : Window
         progressBar.Value = 0;
         statusText.Text = $"Rendering {frames.Count} frames…";
         string directory = outputDirectory ?? DefaultOutputDirectory();
-        ComposerRenderOptions options = currentOptions();
         RenderRequest request = new()
         {
             Width = settings.Width,
@@ -771,8 +810,8 @@ internal sealed class AnimationStudioWindow : Window
             Exposure = settings.Exposure,
             Backend = settings.Backend,
             AmbientStrength = options.AmbientStrength,
-            BackgroundTop = ToHexColor(options.BackgroundTop),
-            BackgroundBottom = ToHexColor(options.BackgroundBottom),
+            BackgroundTop = FormatRenderColor(options.BackgroundTop),
+            BackgroundBottom = FormatRenderColor(options.BackgroundBottom),
             UseShadows = options.UseShadows
         };
         try
@@ -783,7 +822,7 @@ internal sealed class AnimationStudioWindow : Window
                 MovieRenderer.RenderTimeline(
                     scene,
                     frames,
-                    state.Tracks,
+                    tracks,
                     settings,
                     directory,
                     view => MovieFrameRenderer.RenderStill(
@@ -798,8 +837,15 @@ internal sealed class AnimationStudioWindow : Window
                         if (!closed)
                             Dispatcher.UIThread.Post(() => UpdateRenderProgress(done, total));
                     },
-                    token), token), token);
-            statusText.Text = $"Movie saved: {result.GifPath} ({result.FrameCount} frames). {result.Details}";
+                    token, export.Output), token), token);
+            string pngOutput = result.PngPaths.Count switch
+            {
+                0 => string.Empty,
+                1 => $"PNG saved: {result.PngPaths[0]}\n",
+                _ => $"{result.PngPaths.Count} PNG frames saved in {directory}\n"
+            };
+            string gifOutput = result.GifPath == null ? string.Empty : $"GIF saved: {result.GifPath}\n";
+            statusText.Text = pngOutput + gifOutput + result.Details;
         }
         catch (OperationCanceledException)
         {
@@ -811,6 +857,8 @@ internal sealed class AnimationStudioWindow : Window
         }
         finally
         {
+            renderCts?.Dispose();
+            renderCts = null;
             rendering = false;
             mainPanel.IsEnabled = true;
             renderButton.IsEnabled = true;
@@ -848,12 +896,8 @@ internal sealed class AnimationStudioWindow : Window
         return ok && double.IsFinite(value);
     }
 
-    /// <summary>Formats the given color as a hex string.</summary>
-    private static string ToHexColor(Vec3 color)
-    {
-        static byte ToByte(double channel) => (byte)Math.Clamp((int)Math.Round(channel * 255.0), 0, 255);
-        return $"#{ToByte(color.X):X2}{ToByte(color.Y):X2}{ToByte(color.Z):X2}";
-    }
+    /// <summary>Formats a color for the render request's RGB parser.</summary>
+    private static string FormatRenderColor(Vec3 color) => FormattableString.Invariant($"{color.X:R},{color.Y:R},{color.Z:R}");
 }
 
 

@@ -2,7 +2,7 @@
 
 Open it from **Render → Animation Studio…**. The Studio stores named cameras,
 a shot timeline, and object motion tracks in the scene file, and renders them
-to a PNG sequence plus an animated GIF.
+as a single PNG, a PNG sequence, an animated GIF, or a PNG sequence with a GIF.
 
 ## Concepts
 
@@ -31,9 +31,11 @@ to a PNG sequence plus an animated GIF.
   previous key**, so shifting an early key ripples the motion after it.
   Outside the key range the nearest key holds. Rotation interpolates in the
   same XYZ euler values the Inspector shows; keep arcs under 180 degrees.
-- **Movie settings** (fps, size, backend, samples, bounces, exposure, output
-  name) travel with the scene. Background, ambient, and shadows follow the
-  current viewport options when rendering from the UI.
+- **Export settings** (fps, backend, samples, bounces, exposure, and output
+  name) travel with the scene. Studio exports use the width and height from
+  **Render → Settings** for the active viewport renderer. The Studio shows
+  that resolution and saves it with the scene for headless timeline renders.
+  Background, ambient, and shadows also follow the current viewport options.
 
 ## Workflow
 
@@ -45,9 +47,11 @@ to a PNG sequence plus an animated GIF.
 4. Scrub or **Play** to preview motion in the viewport. Scrubbing poses the
    live scene and restores it when the Studio closes (**Reset pose** restores
    immediately). Saving while scrubbed keeps the current poses as authored.
-5. Pick the output folder and **Render movie**. Each frame poses the scene,
-   renders offscreen, and writes `name.frame-NNNN.png`; then `name.gif` is
-   assembled. Cancel stops after the current frame; finished frames are kept.
+5. Choose a format and output folder, then click **Export**. **Current frame
+   (PNG)** exports the scrubber frame, or the viewport view if there are no
+   shots. **PNG sequence** writes `name.frame-NNNN.png` for each timeline
+   frame. **Animated GIF** writes `name.gif`, and the combined option writes
+   both. Cancel keeps any completed PNGs.
 
 Studio edits mark the scene modified. Camera and shot edits participate in
 undo. Deleting an object prunes its track on the

@@ -205,7 +205,7 @@ public sealed class RenderJobRunner
             scene.Lights.Count,
             stopwatch.Elapsed.TotalSeconds,
             movie.Details,
-            movie.GifPath,
+            movie.GifPath!,
             movie.FrameTimes.ToList());
     }
 
