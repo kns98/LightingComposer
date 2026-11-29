@@ -28,9 +28,9 @@ Texture licenses: the `textures/` material library ships CC0 1K maps from Poly H
 
 ### Animation Studio sample — HouseDrive
 
-![▶ Toy car driving up to the house, Animation Studio sample movie](models/HouseDrive/housedrive.gif)
+![Toy car approaching a blue clapboard house with a covered front porch](models/HouseDrive/housedrive.gif)
 
-A 48-frame movie at 12 fps rendered from `models/HouseDrive/HouseDrive.lscene`: a toy car drives up the road to the house across three shots — an establishing orbit, a locked-off tracking shot that holds steady while the car passes, and an arrival push-in. The car's motion is one four-keyframe track (drive forward, snap turn hidden in a cut, final drive), with later keys stored as deltas from the previous key so early keys ripple through the motion.
+A 48-frame movie at 640×480 and 12 fps, rendered from `models/HouseDrive/HouseDrive.lscene`. A toy car follows the road to a blue clapboard house with a shingled gable roof, brick chimney, divided-light windows, and a covered porch with steps and planting beds. The three shots are an establishing orbit, a fixed roadside view as the car passes, and a push-in on the arrival. The car uses a four-keyframe motion track with a turn hidden at the cut. Later keys store deltas from the previous key so edits to an early key carry through the motion.
 
 Define cameras in **Render → Cameras…** (positionable in the viewport like lights), keyframe motion in **Render → Motion…**, assemble shots and render from **Render → Animation Studio…** to a PNG sequence plus GIF. Re-render headless with:
 
