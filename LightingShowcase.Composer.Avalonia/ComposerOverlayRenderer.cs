@@ -435,7 +435,7 @@ internal static class ComposerOverlayRenderer
     }
 
     /// <summary>Draws selection highlights for the given mesh selection visual.</summary>
-    private static void DrawMeshSelection(
+    public static void DrawMeshSelection(
         RenderImage image,
         CameraDefinition camera,
         ComposerMeshSelectionVisual selection) =>

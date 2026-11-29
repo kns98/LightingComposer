@@ -133,6 +133,15 @@ internal sealed class ComposerWindow : Window
     private readonly ScrollViewer objectTree;
     private readonly StackPanel objectTreePanel;
     private readonly Border viewport;
+    private readonly Border measurementPanel;
+    private readonly TextBlock measurementText = new()
+    {
+        Name = "MeasurementReadout",
+        Foreground = Brushes.White,
+        FontSize = 14,
+        TextWrapping = TextWrapping.Wrap
+    };
+    private long measurementPickVersion;
     private readonly Image image;
     private readonly Button newButton;
     private readonly Button openButton;
@@ -308,11 +317,27 @@ internal sealed class ComposerWindow : Window
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch
         };
+        measurementPanel = new Border
+        {
+            Name = "MeasurementPanel",
+            Background = new SolidColorBrush(Color.FromRgb(23, 27, 33)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(64, 200, 255)),
+            BorderThickness = new Thickness(2, 0, 0, 0),
+            CornerRadius = new CornerRadius(4),
+            Margin = new Thickness(12),
+            Padding = new Thickness(12, 8),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            MaxWidth = 390,
+            IsHitTestVisible = false,
+            IsVisible = false,
+            Child = measurementText
+        };
         viewport = new Border
         {
             Name = "Viewport",
             Background = new SolidColorBrush(Color.FromRgb(15, 17, 22)),
-            Child = image,
+            Child = new Grid { Children = { image, measurementPanel } },
             Focusable = true,
             ClipToBounds = true
         };
@@ -325,7 +350,7 @@ internal sealed class ComposerWindow : Window
         };
         hoverPulseTimer.Tick += (_, _) =>
         {
-            if (SelectedSelectionMode == ComposerSelectionMode.Object ||
+            if (renderController.IsMeasuring || SelectedSelectionMode == ComposerSelectionMode.Object ||
                 SelectedRenderer.Kind is not (ComposerRendererKind.Raster or ComposerRendererKind.VulkanRaster))
             {
                 return;
@@ -381,6 +406,7 @@ internal sealed class ComposerWindow : Window
             async index => { primitiveBox.SelectedIndex = index; await AddPrimitiveAsync(); },
             index => rendererBox.SelectedIndex = index,
             index => selectionModeBox.SelectedIndex = index,
+            () => SetMeasurementMode(!renderController.IsMeasuring),
             index => gizmoModeBox.SelectedIndex = index,
             index => moveAxisBox.SelectedIndex = index,
             () => { OpenLightEditor(session.SelectedLightIndex); return Task.CompletedTask; },
@@ -503,6 +529,8 @@ internal sealed class ComposerWindow : Window
         {
             menuController.SyncChecks();
             ComposerSelectionMode mode = SelectedSelectionMode;
+            if (renderController.IsMeasuring)
+                ClearMeasurement();
             if (mode != ComposerSelectionMode.Object)
             {
                 dialogController.ClosePrimitiveParameters();
@@ -729,7 +757,7 @@ private async Task OpenRenderSettingsAsync()
         PointerPoint point = e.GetCurrentPoint(viewport);
         if (point.Properties.IsLeftButtonPressed)
         {
-            if (TryBeginLightGizmoDrag(position))
+            if (!renderController.IsMeasuring && TryBeginLightGizmoDrag(position))
             {
                 ClearMeshHoverOverlay(requestRender: false);
                 e.Pointer.Capture(viewport);
@@ -737,7 +765,7 @@ private async Task OpenRenderSettingsAsync()
                 return;
             }
 
-            if (TryBeginCameraGizmoDrag(position))
+            if (!renderController.IsMeasuring && TryBeginCameraGizmoDrag(position))
             {
                 ClearMeshHoverOverlay(requestRender: false);
                 e.Pointer.Capture(viewport);
@@ -745,7 +773,7 @@ private async Task OpenRenderSettingsAsync()
                 return;
             }
 
-            if (transformController.TryBeginGizmoDrag(position))
+            if (!renderController.IsMeasuring && transformController.TryBeginGizmoDrag(position))
             {
                 ClearMeshHoverOverlay(requestRender: false);
                 e.Pointer.Capture(viewport);
@@ -794,7 +822,7 @@ private async Task OpenRenderSettingsAsync()
     /// <summary>Highlights the mesh component under the cursor in vertex, edge, or face mode.</summary>
     private void UpdateMeshHover(Point viewportPoint)
     {
-        if (SelectedSelectionMode == ComposerSelectionMode.Object ||
+        if (renderController.IsMeasuring || SelectedSelectionMode == ComposerSelectionMode.Object ||
             leftPressed ||
             lightGizmoDrag != null ||
             cameraGizmoDrag != null ||
@@ -894,6 +922,12 @@ private async Task OpenRenderSettingsAsync()
             Vector movement = releasePoint - leftPressPoint;
             if (movement.Length <= 5.0)
             {
+                if (renderController.IsMeasuring)
+                {
+                    await MeasureAtAsync(releasePoint);
+                    e.Handled = true;
+                    return;
+                }
                 if (!transformController.TryViewportToImagePoint(releasePoint, out Point imagePoint))
                 {
                     if (SelectedSelectionMode == ComposerSelectionMode.Object)
@@ -1010,9 +1044,78 @@ private async Task OpenRenderSettingsAsync()
         }
     }
 
+    private void SetMeasurementMode(bool enabled)
+    {
+        renderController.IsMeasuring = enabled;
+        menuController.SetMeasureChecked(enabled);
+        measurementPanel.IsVisible = enabled;
+        ClearMeasurement();
+        if (enabled)
+            ClearMeshHoverOverlay(requestRender: false);
+        if (session.HasRenderableScene)
+            _ = renderController.RequestRenderAsync(interactive: false);
+    }
+
+    private void ClearMeasurement()
+    {
+        measurementPickVersion++;
+        renderController.Measurement = null;
+        string target = SelectedSelectionMode.ToString().ToLowerInvariant();
+        measurementText.Text = $"Measure {target} · Esc to exit\nClick to measure.";
+    }
+
+    private async Task MeasureAtAsync(Point viewportPoint)
+    {
+        if (!selectionModeBox.IsEnabled)
+            return;
+
+        long pickVersion = ++measurementPickVersion;
+        ComposerMeasurement? measurement = null;
+        if (transformController.TryViewportToImagePoint(viewportPoint, out Point imagePoint))
+        {
+            int width = renderController.LastRenderWidth;
+            int height = renderController.LastRenderHeight;
+            CameraDefinition camera = renderController.ViewportCamera;
+            ComposerSelectionMode mode = SelectedSelectionMode;
+            measurement = await Task.Run(() => session.MeasureAt(
+                camera, imagePoint.X / width, imagePoint.Y / height, width, height, mode));
+        }
+
+        if (pickVersion != measurementPickVersion || lifetimeCancellation.IsCancellationRequested)
+            return;
+
+        renderController.Measurement = measurement;
+        measurementText.Text = measurement == null
+            ? $"Measure {SelectedSelectionMode.ToString().ToLowerInvariant()} · Esc to exit\nNothing measurable at that point."
+            : FormatMeasurementReadout(measurement);
+        await renderController.RequestRenderAsync(interactive: false);
+    }
+
+    private static string FormatMeasurementReadout(ComposerMeasurement measurement)
+    {
+        string title = measurement.ComponentLabel == null
+            ? measurement.ObjectName
+            : $"{measurement.ObjectName} · {measurement.ComponentLabel}";
+        string location = FormatMeasurement(measurement.Center);
+        string details = measurement.Component?.Mode switch
+        {
+            ComposerSelectionMode.Vertex => $"Position  {location}",
+            ComposerSelectionMode.Edge => $"Length  {measurement.BoundaryLength:G6}\nMidpoint  {location}",
+            ComposerSelectionMode.Face => $"Area  {measurement.FaceArea:G6} square units\n" +
+                                          $"Perimeter  {measurement.BoundaryLength:G6}\nBounds center  {location}",
+            _ => $"Location (center)  {location}\nSize (world axes)  {FormatMeasurement(measurement.Size)}"
+        };
+        return $"{title} · scene units\n{details}";
+    }
+
+    private static string FormatMeasurement(Vec3 value) => $"X {value.X:G6}   Y {value.Y:G6}   Z {value.Z:G6}";
+
     /// <summary>Opens the light or face context menu for the right-clicked viewport point.</summary>
     private async Task ShowViewportContextMenuAsync(Point viewportPoint)
     {
+        if (renderController.IsMeasuring)
+            return;
+
         if (session.ShowLightMarkers &&
             transformController.TryViewportToImagePoint(viewportPoint, out Point imagePoint))
         {
@@ -1532,6 +1635,13 @@ private async Task OpenRenderSettingsAsync()
     /// <summary>Handles keyboard shortcuts for history, editing, selection modes, gizmos, and camera navigation.</summary>
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && renderController.IsMeasuring)
+        {
+            SetMeasurementMode(false);
+            e.Handled = true;
+            return;
+        }
+
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.Z)
         {
             _ = UndoAsync();
@@ -1727,6 +1837,8 @@ private async Task OpenRenderSettingsAsync()
     /// <summary>Enables or disables window controls while a long operation runs.</summary>
     private void SetBusy(bool busy, string? message = null)
     {
+        if (busy && renderController.IsMeasuring)
+            ClearMeasurement();
         newButton.IsEnabled = !busy;
         openButton.IsEnabled = !busy;
         insertButton.IsEnabled = !busy;

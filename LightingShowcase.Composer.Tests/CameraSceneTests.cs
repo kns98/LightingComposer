@@ -10,6 +10,66 @@ namespace LightingShowcase.Composer.Tests;
 public sealed class CameraSceneTests
 {
     [Fact]
+    public void ViewportMeasurementReturnsVisibleGroupBoundsWithoutChangingSelection()
+    {
+        Scene scene = new();
+        Material material = new(new Vec3(0.7, 0.7, 0.7));
+        scene.BeginGroup("Cabinet");
+        scene.BeginGroup("Case");
+        scene.Box(new Vec3(2, 1, 4), new Vec3(6, 3, 5), material);
+        SceneObjectGroup cabinetCase = scene.EndGroup();
+        cabinetCase.SetLogicalFaceTriangleGroups(Enumerable.Range(0, 6).Select(face => new[] { face * 2, face * 2 + 1 }));
+        int caseId = cabinetCase.Id;
+        scene.BeginGroup("Hidden part");
+        scene.Box(new Vec3(10, 1, 4), new Vec3(12, 3, 5), material);
+        int hiddenId = scene.EndGroup().Id;
+        scene.EndGroup();
+
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("composer-measurement-");
+        string path = Path.Combine(directory.FullName, "measurement.lscene");
+        try
+        {
+            BinarySceneFile.Save(scene, path);
+            using ComposerSceneSession session = new();
+            session.Load(path, CancellationToken.None);
+            Assert.True(session.UpdateObject(hiddenId, "Hidden part", false, Vec3.Zero, Vec3.Zero, new Vec3(1, 1, 1)));
+            Assert.True(session.SetSelectedObject(caseId));
+            CameraDefinition camera = new() { Position = new Vec3(4, 2, -5), Target = new Vec3(4, 2, 4) };
+
+            ComposerMeasurement? measurement = session.MeasureAt(camera, 0.5, 0.5, 640, 480, ComposerSelectionMode.Object);
+            Assert.NotNull(measurement);
+            Assert.Equal("Cabinet", measurement.ObjectName);
+            Assert.Equal(new Vec3(4, 2, 4.5), measurement.Center);
+            Assert.Equal(new Vec3(4, 2, 1), measurement.Size);
+            Assert.Null(session.MeasureAt(camera, 0.05, 0.05, 640, 480, ComposerSelectionMode.Object));
+
+            double inverseProjection = 1 / (18 * Math.Tan(Math.PI / 5));
+            double top = 0.5 - inverseProjection;
+            double left = 0.5 - 2 * inverseProjection * 480 / 640;
+            ComposerMeasurement? vertex = session.MeasureAt(camera, left, top, 640, 480, ComposerSelectionMode.Vertex);
+            Assert.NotNull(vertex);
+            Assert.Equal(new Vec3(6, 3, 4), vertex.Center);
+
+            ComposerMeasurement? edge = session.MeasureAt(camera, 0.5, top, 640, 480, ComposerSelectionMode.Edge);
+            Assert.NotNull(edge);
+            Assert.Equal(new Vec3(4, 3, 4), edge.Center);
+            Assert.Equal(4, edge.BoundaryLength);
+
+            ComposerMeasurement? face = session.MeasureAt(camera, 0.5, 0.5, 640, 480, ComposerSelectionMode.Face);
+            Assert.NotNull(face);
+            Assert.Equal(8, face.FaceArea);
+            Assert.Equal(12, face.BoundaryLength);
+            Assert.Equal(caseId, session.SelectedObjectId);
+            Assert.False(session.HasMeshComponentSelection);
+        }
+        finally
+        {
+            File.Delete(path);
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public void CloseSideCameraKeepsObjectGizmosVisibleAndPickable()
     {
         CameraDefinition camera = new()

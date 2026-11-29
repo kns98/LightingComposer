@@ -64,6 +64,7 @@ internal sealed class ComposerMenuController
     private readonly MenuItem cameraMenuItem;
     private readonly MenuItem motionMenuItem;
     private readonly MenuItem wireframeMenuItem;
+    private readonly MenuItem measureMenuItem;
     private readonly MenuItem[] primitiveMenuItems;
     private readonly MenuItem[] rendererMenuItems;
     private readonly MenuItem[] selectionModeMenuItems;
@@ -119,6 +120,7 @@ internal sealed class ComposerMenuController
         Func<int, Task> addPrimitive,
         Action<int> selectRenderer,
         Action<int> selectSelectionMode,
+        Action toggleMeasure,
         Action<int> selectGizmo,
         Action<int> selectAxis,
         Func<Task> lightingEditor,
@@ -171,6 +173,8 @@ internal sealed class ComposerMenuController
         frameSelectedMenuItem = MenuCommand("_Frame selected", frameSelected);
         wireframeMenuItem = new MenuItem { Header = "_Wireframe", ToggleType = MenuItemToggleType.CheckBox, IsChecked = isWireframeChecked() };
         wireframeMenuItem.Click += async (_, _) => await toggleWireframe();
+        measureMenuItem = new MenuItem { Header = "_Measure", Name = "MeasureTool", ToggleType = MenuItemToggleType.CheckBox };
+        measureMenuItem.Click += (_, _) => toggleMeasure();
         lightingEditorMenuItem = MenuCommand("_Lighting…", lightingEditor);
         renderSettingsMenuItem = MenuCommand("_Settings…", renderSettings);
         studioMenuItem = MenuCommand("_Animation Studio…", animationStudio);
@@ -212,7 +216,7 @@ internal sealed class ComposerMenuController
         MenuItem selectionMenu = new() { Header = "_Selection mode", ItemsSource = selectionModeMenuItems.Cast<object>().ToArray() };
         MenuItem gizmoMenu = new() { Header = "_Transform gizmo", ItemsSource = gizmoModeMenuItems.Cast<object>().ToArray() };
         MenuItem axisMenu = new() { Header = "Move _axis lock", ItemsSource = moveAxisMenuItems.Cast<object>().ToArray() };
-        MenuItem modeMenu = new() { Header = "_Mode", ItemsSource = new object[] { selectionMenu, gizmoMenu, axisMenu } };
+        MenuItem modeMenu = new() { Header = "_Mode", ItemsSource = new object[] { measureMenuItem, new Separator(), selectionMenu, gizmoMenu, axisMenu } };
         MenuItem rendererMenu = new() { Header = "_Renderer", ItemsSource = rendererMenuItems.Cast<object>().ToArray() };
         MenuItem renderMenu = new() { Header = "_Render", ItemsSource = new object[] { rendererMenu, new Separator(), wireframeMenuItem, lightingEditorMenuItem, renderSettingsMenuItem, studioMenuItem, cameraMenuItem, motionMenuItem } };
 
@@ -236,6 +240,8 @@ internal sealed class ComposerMenuController
     /// <summary>Syncs the wireframe menu check mark with the current renderer options.</summary>
     public void SetWireframeChecked(bool isChecked) => wireframeMenuItem.IsChecked = isChecked;
 
+    public void SetMeasureChecked(bool isChecked) => measureMenuItem.IsChecked = isChecked;
+
     public void SyncEnabledState()
     {
         newMenuItem.IsEnabled = newButton.IsEnabled;
@@ -254,6 +260,7 @@ internal sealed class ComposerMenuController
         applyTransformMenuItem.IsEnabled = applyButton.IsEnabled;
         frameSelectedMenuItem.IsEnabled = frameButton.IsEnabled;
         resetTransformMenuItem.IsEnabled = resetTransformButton.IsEnabled;
+        measureMenuItem.IsEnabled = selectionModeBox.IsEnabled;
 
         foreach (MenuItem item in primitiveMenuItems)
             item.IsEnabled = addPrimitiveButton.IsEnabled;

@@ -16,6 +16,17 @@ using LightingShowcase.SceneGraph;
 namespace LightingShowcase.Composer;
 
 internal sealed record ComposerFrame(RenderImage Image, double ElapsedMilliseconds, string Details);
+internal sealed record ComposerMeasurement(
+    string ObjectName,
+    Aabb Bounds,
+    string? ComponentLabel = null,
+    ComposerMeshSelectionVisual? Component = null)
+{
+    public Vec3 Center => (Bounds.Min + Bounds.Max) * 0.5;
+    public Vec3 Size => Bounds.Max - Bounds.Min;
+    public double FaceArea => Component?.Faces.Sum(face => (face.B - face.A).Cross(face.C - face.A).Length() * 0.5) ?? 0;
+    public double BoundaryLength => Component?.Edges.Sum(edge => (edge.B - edge.A).Length()) ?? 0;
+}
 
 internal sealed record ComposerObjectState(
     int Id,
@@ -1505,28 +1516,52 @@ internal sealed partial class ComposerSceneSession : IDisposable
         sceneGate.Wait();
         try
         {
-            double x = Math.Clamp(normalizedX, 0.0, 1.0) * width;
-            double y = Math.Clamp(normalizedY, 0.0, 1.0) * height;
-            Vec3 direction = RayTracer.RayDirection(
-                x,
-                y,
-                width,
-                height,
-                camera.ToBasis(),
-                camera.FieldOfViewDegrees);
-            Hit? hit = scene.Intersect(new Ray(camera.Position, direction));
-            if (hit is not { GroupId: >= 0 })
-                return null;
-
-            // Viewport clicks select the highest imported/group node so transforms
-            // move the complete asset. Child nodes remain directly selectable in
-            // the hierarchy tree for precise editing.
-            return scene.HighestAncestorById(hit.GroupId)?.Id ?? hit.GroupId;
+            return PickObjectGroup(camera, normalizedX, normalizedY, width, height);
         }
         finally
         {
             sceneGate.Release();
         }
+    }
+
+    public ComposerMeasurement? MeasureAt(
+        CameraDefinition camera, double normalizedX, double normalizedY, int width, int height, ComposerSelectionMode mode)
+    {
+        if (width <= 0 || height <= 0)
+            return null;
+
+        sceneGate.Wait();
+        try
+        {
+            if (mode != ComposerSelectionMode.Object)
+            {
+                return TryFindMeshElement(camera, normalizedX, normalizedY, width, height, mode,
+                           out ComposerMeshSelection selection, preferSelectedObject: false) &&
+                       scene.GroupById(selection.GroupId) is SceneObjectGroup mesh &&
+                       TryBuildMeshSelectionVisual(selection, Vec3.Zero, out Aabb bounds, out ComposerMeshSelectionVisual visual)
+                    ? new ComposerMeasurement(mesh.Name, bounds, MeshElementLabel(selection), visual)
+                    : null;
+            }
+
+            int? id = PickObjectGroup(camera, normalizedX, normalizedY, width, height);
+            return id is int objectId && scene.GroupById(objectId) is SceneObjectGroup group
+                ? new ComposerMeasurement(group.Name, group.GetWorldBounds())
+                : null;
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    private int? PickObjectGroup(CameraDefinition camera, double normalizedX, double normalizedY, int width, int height)
+    {
+        double x = Math.Clamp(normalizedX, 0.0, 1.0) * width;
+        double y = Math.Clamp(normalizedY, 0.0, 1.0) * height;
+        Vec3 direction = RayTracer.RayDirection(x, y, width, height, camera.ToBasis(), camera.FieldOfViewDegrees);
+        Hit? hit = scene.Intersect(new Ray(camera.Position, direction));
+        // Treat a grouped asset as one object when picking from the viewport.
+        return hit is { GroupId: >= 0 } ? scene.HighestAncestorById(hit.GroupId)?.Id ?? hit.GroupId : null;
     }
 
     /// <summary>Renders the scene with the given renderer, camera, and size, then draws selection and light overlays.</summary>
@@ -1539,7 +1574,9 @@ internal sealed partial class ComposerSceneSession : IDisposable
         CancellationToken cancellationToken,
         ComposerGizmoMode gizmoMode = ComposerGizmoMode.Translate,
         bool objectGizmoOnly = false,
-        ComposerRenderOptions? renderOptions = null)
+        ComposerRenderOptions? renderOptions = null,
+        bool measuring = false,
+        ComposerMeasurement? measurement = null)
     {
         _ = objectGizmoOnly; // Retained for call-site compatibility; Object mode is always gizmo-only now.
         sceneGate.Wait(cancellationToken);
@@ -1631,7 +1668,14 @@ internal sealed partial class ComposerSceneSession : IDisposable
                 _ => throw new ArgumentOutOfRangeException(nameof(renderer), renderer, "Unknown renderer.")
             };
 
-            if (selectionMode != ComposerSelectionMode.Object)
+            if (measuring)
+            {
+                if (measurement?.Component is ComposerMeshSelectionVisual component)
+                    ComposerOverlayRenderer.DrawMeshSelection(image, camera, component);
+                else if (measurement != null)
+                    ComposerOverlayRenderer.DrawSelectionBounds(image, camera, measurement.Bounds);
+            }
+            else if (selectionMode != ComposerSelectionMode.Object)
             {
                 if (meshHoverVisible && TryBuildMeshHoverVisual(out ComposerMeshSelectionVisual hoverVisual))
                     ComposerOverlayRenderer.DrawMeshHover(image, camera, hoverVisual);
@@ -1666,9 +1710,9 @@ internal sealed partial class ComposerSceneSession : IDisposable
                 DrawMultiSelectionMemberBounds(image, camera);
             }
 
-            if (showLightMarkers)
+            if (!measuring && showLightMarkers)
                 ComposerOverlayRenderer.DrawLights(image, camera, scene.Lights, selectedLightIndex);
-            if (showCameraMarkers)
+            if (!measuring && showCameraMarkers)
                 ComposerOverlayRenderer.DrawCameras(image, camera, scene.StudioCameras, selectedCameraId);
 
             stopwatch.Stop();

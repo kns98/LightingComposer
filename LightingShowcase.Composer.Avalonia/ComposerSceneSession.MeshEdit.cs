@@ -288,12 +288,14 @@ internal sealed partial class ComposerSceneSession
         int width,
         int height,
         ComposerSelectionMode mode,
-        out ComposerMeshSelection selection)
+        out ComposerMeshSelection selection,
+        bool preferSelectedObject = true)
     {
         selection = default;
         double imageX = Math.Clamp(normalizedX, 0.0, 1.0) * width;
         double imageY = Math.Clamp(normalizedY, 0.0, 1.0) * height;
-        if (!TryFindNearbyPickSurface(camera, imageX, imageY, width, height, mode, out SceneObjectGroup group, out int triangleIndex))
+        if (!TryFindNearbyPickSurface(camera, imageX, imageY, width, height, mode, preferSelectedObject,
+                out SceneObjectGroup group, out int triangleIndex))
             return false;
 
         ComposerMeshTopology topology = GetMeshTopology(group);
@@ -366,6 +368,7 @@ internal sealed partial class ComposerSceneSession
         int width,
         int height,
         ComposerSelectionMode mode,
+        bool preferSelectedObject,
         out SceneObjectGroup group,
         out int triangleIndex)
     {
@@ -387,7 +390,7 @@ internal sealed partial class ComposerSceneSession
                 (-radius * 0.707, radius * 0.707), (radius * 0.707, radius * 0.707)
             ];
 
-        SceneObjectGroup? preferred = selectedObjectId is int activeId ? scene.GroupById(activeId) : null;
+        SceneObjectGroup? preferred = preferSelectedObject && selectedObjectId is int activeId ? scene.GroupById(activeId) : null;
         foreach ((double offsetX, double offsetY) in offsets)
         {
             double sampleX = imageX + offsetX;

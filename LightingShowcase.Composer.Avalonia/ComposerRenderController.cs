@@ -69,6 +69,8 @@ internal sealed class ComposerRenderController : IDisposable
     }
 
     public Func<bool> ObjectGizmoOnlyProvider { get; set; } = static () => false;
+    public bool IsMeasuring { get; set; }
+    public ComposerMeasurement? Measurement { get; set; }
 
     public bool IsRendering => rendering;
     public int LastRenderWidth { get; private set; } = 1;
@@ -174,6 +176,8 @@ internal sealed class ComposerRenderController : IDisposable
 
         try
         {
+            bool measuring = IsMeasuring;
+            ComposerMeasurement? measurement = Measurement;
             ComposerFrame frame = await Task.Run(
                 () => session.Render(
                     renderer,
@@ -184,7 +188,9 @@ internal sealed class ComposerRenderController : IDisposable
                     token,
                     selectedGizmoMode(),
                     ObjectGizmoOnlyProvider(),
-                    options),
+                    options,
+                    measuring,
+                    measurement),
                 token);
 
             if (token.IsCancellationRequested || (!interactive && requestVersion != renderVersion))
