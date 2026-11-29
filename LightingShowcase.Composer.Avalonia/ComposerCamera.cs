@@ -19,6 +19,9 @@ internal sealed class ComposerCamera
     private double pitch = 0.18;
 
     public double FieldOfViewDegrees { get; set; } = 72.0;
+    public bool UsesViewFieldOfView { get; private set; }
+
+    public void UseRendererFieldOfView() => UsesViewFieldOfView = false;
 
     /// <summary>Builds a camera definition from the current orbit target, radius, yaw, pitch, and field of view.</summary>
     public CameraDefinition Snapshot()
@@ -46,16 +49,19 @@ internal sealed class ComposerCamera
         ArgumentNullException.ThrowIfNull(view);
         target = view.Target;
         Vec3 offset = view.Position - view.Target;
-        radius = Math.Max(0.05, offset.Length());
+        double distance = offset.Length();
+        radius = distance > 1e-8 && double.IsFinite(distance) ? distance : 0.05;
         double horizontal = Math.Sqrt(offset.X * offset.X + offset.Z * offset.Z);
         yaw = Math.Atan2(offset.X, -offset.Z);
-        pitch = Math.Clamp(Math.Atan2(offset.Y, horizontal), -1.45, 1.45);
+        pitch = Math.Atan2(offset.Y, horizontal);
         FieldOfViewDegrees = view.FieldOfViewDegrees;
+        UsesViewFieldOfView = true;
     }
 
     /// <summary>Resets the orbit camera to the default view or frames the scene triangles.</summary>
     public void Reset(Scene scene)
     {
+        UsesViewFieldOfView = false;
         if (scene.Triangles.Count == 0)
         {
             target = new Vec3(0, 0.5, 0);
@@ -71,6 +77,7 @@ internal sealed class ComposerCamera
     /// <summary>Frames the given bounds by recentering the target and fitting the radius to the extent.</summary>
     public void Frame(Aabb bounds)
     {
+        UsesViewFieldOfView = false;
         target = (bounds.Min + bounds.Max) * 0.5;
         Vec3 extent = bounds.Max - bounds.Min;
         radius = Math.Max(0.5, extent.Length() * 1.25);

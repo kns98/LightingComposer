@@ -3,10 +3,8 @@
 // Purpose: Modeless manager for the scene's named cameras.
 //
 // Cameras defined here are stored in the scene and picked up by the Animation
-// Studio shot list. Edits apply immediately without undo steps and mark the
-// document modified.
+// Studio shot list. Camera edits are recorded in the scene's undo history.
 // -----------------------------------------------------------------------------
-using Avalonia;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -24,9 +22,16 @@ internal sealed class CameraManagerWindow : Window
     private readonly Action markModified;
     private readonly Action requestPreview;
     private readonly Action onClosed;
+    private readonly Func<CameraDefinition> captureView;
+    private readonly Action<int?> selectCamera;
 
     private readonly ListBox cameraList;
     private bool syncingSelection;
+    private CameraDefinition? draft;
+    private readonly TextBox nameBox = new() { Name = "CameraName", PlaceholderText = "Camera name", IsVisible = false };
+    private readonly Grid cameraActions = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 8, RowSpacing = 6 };
+    private readonly Button applyButton = NewButton("Apply transform");
+    private readonly Button cancelButton = NewButton("Cancel");
     private readonly TextBox positionXBox;
     private readonly TextBox positionYBox;
     private readonly TextBox positionZBox;
@@ -42,51 +47,57 @@ internal sealed class CameraManagerWindow : Window
         ComposerSceneSession session,
         Action markModified,
         Action requestPreview,
+        Func<CameraDefinition> captureView,
+        Action<int?> selectCamera,
         Action onClosed)
     {
         this.session = session ?? throw new ArgumentNullException(nameof(session));
         this.markModified = markModified ?? (() => { });
         this.requestPreview = requestPreview ?? (() => { });
+        this.captureView = captureView;
+        this.selectCamera = selectCamera;
         this.onClosed = onClosed ?? (() => { });
 
         Title = "Cameras";
         Width = 420;
-        Height = 480;
+        Height = 570;
         MinWidth = 340;
         MinHeight = 360;
         CanResize = true;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        cameraList = new ListBox { MinHeight = 200 };
+        cameraList = new ListBox { MinHeight = 145, MaxHeight = 200 };
         cameraList.SelectionChanged += (_, _) =>
         {
             if (syncingSelection)
                 return;
-            if (cameraList.SelectedItem is SceneCamera picked)
-                session.SetSelectedCamera(picked.Id);
             LoadSelectedTransform();
             UpdateStatusForSelection();
-            requestPreview();
+            selectCamera((cameraList.SelectedItem as SceneCamera)?.Id);
         };
-        positionXBox = SmallNumberBox();
-        positionYBox = SmallNumberBox();
-        positionZBox = SmallNumberBox();
-        targetXBox = SmallNumberBox();
-        targetYBox = SmallNumberBox();
-        targetZBox = SmallNumberBox();
-        fovBox = SmallNumberBox();
+        positionXBox = SmallNumberBox("PositionX");
+        positionYBox = SmallNumberBox("PositionY");
+        positionZBox = SmallNumberBox("PositionZ");
+        targetXBox = SmallNumberBox("TargetX");
+        targetYBox = SmallNumberBox("TargetY");
+        targetZBox = SmallNumberBox("TargetZ");
+        fovBox = SmallNumberBox("FieldOfView");
         markersBox = new CheckBox { Content = "Show camera markers", IsChecked = session.ShowCameraMarkers };
         markersBox.IsCheckedChanged += (_, _) =>
         {
             session.SetShowCameraMarkers(markersBox.IsChecked == true);
-            requestPreview();
+            this.requestPreview();
         };
         statusText = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.76, FontSize = 12 };
 
         Content = BuildContent();
         RefreshAll();
-        Activated += (_, _) => RefreshAll();
-        Closed += (_, _) => onClosed();
+        Activated += (_, _) =>
+        {
+            if (IsVisible)
+                RefreshAll();
+        };
+        Closed += (_, _) => this.onClosed();
     }
 
     /// <summary>Builds the manager content with its camera list and actions.</summary>
@@ -107,7 +118,8 @@ internal sealed class CameraManagerWindow : Window
         });
         stack.Children.Add(cameraList);
 
-        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"), ColumnSpacing = 8, RowSpacing = 6 };
+        Button newCamera = Tip(NewButton("New camera"), "Enter a camera name, position, target, and field of view.");
+        newCamera.Click += (_, _) => BeginNewCamera();
         Button addCamera = Tip(NewButton("Add from view"), "Saves the current viewport camera under a new name.");
         addCamera.Click += (_, _) => AddCameraFromView();
         Button previewCamera = Tip(NewButton("Preview"), "Moves the viewport to the selected camera.");
@@ -118,22 +130,23 @@ internal sealed class CameraManagerWindow : Window
         renameCamera.Click += async (_, _) => await RenameSelectedCameraAsync();
         Button deleteCamera = Tip(NewButton("Delete"), "Deletes the selected camera and its shots.");
         deleteCamera.Click += (_, _) => DeleteSelectedCamera();
-        Button[] buttons = new[] { addCamera, previewCamera, updateCamera, renameCamera, deleteCamera };
+        Button[] buttons = [newCamera, addCamera, previewCamera, updateCamera, renameCamera, deleteCamera];
         for (int i = 0; i < buttons.Length; i++)
         {
             int gridRow = i / 3;
-            while (row.RowDefinitions.Count <= gridRow)
-                row.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            row.Children.Add(buttons[i]);
+            while (cameraActions.RowDefinitions.Count <= gridRow)
+                cameraActions.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            cameraActions.Children.Add(buttons[i]);
             Grid.SetRow(buttons[i], gridRow);
             Grid.SetColumn(buttons[i], i % 3);
         }
-        stack.Children.Add(row);
+        stack.Children.Add(cameraActions);
+        stack.Children.Add(nameBox);
         stack.Children.Add(new TextBlock { Text = "Transform", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
         Grid transform = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,*,*"), ColumnSpacing = 6, RowSpacing = 6 };
         AddVectorRow(transform, "Position", positionXBox, positionYBox, positionZBox, 0);
         AddVectorRow(transform, "Target", targetXBox, targetYBox, targetZBox, 1);
-        TextBlock fovLabel = new() { Text = "FOV", VerticalAlignment = VerticalAlignment.Center };
+        TextBlock fovLabel = new() { Text = "FOV (°)", VerticalAlignment = VerticalAlignment.Center };
         transform.Children.Add(fovLabel);
         Grid.SetRow(fovLabel, 2);
         transform.Children.Add(fovBox);
@@ -143,10 +156,15 @@ internal sealed class CameraManagerWindow : Window
         while (transform.RowDefinitions.Count < 3)
             transform.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         stack.Children.Add(transform);
-        Button applyTransform = Tip(NewButton("Apply transform"), "Writes the position, target, and field of view into the selected camera.");
-        applyTransform.HorizontalAlignment = HorizontalAlignment.Right;
-        applyTransform.Click += (_, _) => ApplyTransform();
-        stack.Children.Add(applyTransform);
+        applyButton.Click += (_, _) => ApplyTransform();
+        cancelButton.Click += (_, _) => EndNewCamera();
+        stack.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { cancelButton, applyButton }
+        });
         stack.Children.Add(markersBox);
         stack.Children.Add(statusText);
 
@@ -162,7 +180,7 @@ internal sealed class CameraManagerWindow : Window
     }
 
     /// <summary>Creates a right-aligned numeric text box.</summary>
-    private static TextBox SmallNumberBox() => new() { MinWidth = 70, TextAlignment = TextAlignment.Right };
+    private static TextBox SmallNumberBox(string name) => new() { Name = name, MinWidth = 64, TextAlignment = TextAlignment.Right };
 
     /// <summary>Adds a labeled XYZ row to the given grid.</summary>
     private static void AddVectorRow(Grid grid, string label, TextBox x, TextBox y, TextBox z, int row)
@@ -201,18 +219,15 @@ internal sealed class CameraManagerWindow : Window
     /// <summary>Reloads the camera list, preserving the selection when possible.</summary>
     private void RefreshAll()
     {
-        IReadOnlyList<SceneCamera> cameras = session.GetStudioState().Cameras;
-        int? keep = (cameraList.SelectedItem as SceneCamera)?.Id;
-        syncingSelection = true;
-        cameraList.ItemsSource = cameras.ToArray();
-        cameraList.SelectedItem = cameras.FirstOrDefault(camera => camera.Id == keep) ?? cameras.FirstOrDefault();
-        syncingSelection = false;
         markersBox.IsChecked = session.ShowCameraMarkers;
+        RefreshFromSelection(session.SelectedCameraId);
     }
 
     /// <summary>Refreshes the list from the scene and selects the given camera.</summary>
     public void RefreshFromSelection(int? selectedId)
     {
+        if (draft != null)
+            return;
         IReadOnlyList<SceneCamera> cameras = session.GetStudioState().Cameras;
         syncingSelection = true;
         cameraList.ItemsSource = cameras.ToArray();
@@ -227,6 +242,7 @@ internal sealed class CameraManagerWindow : Window
     /// <summary>Loads the selected camera transform into the editors.</summary>
     private void LoadSelectedTransform()
     {
+        applyButton.IsEnabled = cameraList.SelectedItem is SceneCamera;
         if (cameraList.SelectedItem is not SceneCamera camera)
         {
             positionXBox.Text = string.Empty;
@@ -238,19 +254,49 @@ internal sealed class CameraManagerWindow : Window
             fovBox.Text = string.Empty;
             return;
         }
-        positionXBox.Text = Format(camera.Definition.Position.X);
-        positionYBox.Text = Format(camera.Definition.Position.Y);
-        positionZBox.Text = Format(camera.Definition.Position.Z);
-        targetXBox.Text = Format(camera.Definition.Target.X);
-        targetYBox.Text = Format(camera.Definition.Target.Y);
-        targetZBox.Text = Format(camera.Definition.Target.Z);
-        fovBox.Text = Format(camera.Definition.FieldOfViewDegrees);
+        LoadDefinition(camera.Definition);
+    }
+
+    private void LoadDefinition(CameraDefinition definition)
+    {
+        positionXBox.Text = Format(definition.Position.X);
+        positionYBox.Text = Format(definition.Position.Y);
+        positionZBox.Text = Format(definition.Position.Z);
+        targetXBox.Text = Format(definition.Target.X);
+        targetYBox.Text = Format(definition.Target.Y);
+        targetZBox.Text = Format(definition.Target.Z);
+        fovBox.Text = Format(definition.FieldOfViewDegrees);
+    }
+
+    private void BeginNewCamera()
+    {
+        draft = new CameraDefinition();
+        nameBox.Text = NextCameraName();
+        LoadDefinition(draft);
+        cameraList.IsEnabled = cameraActions.IsEnabled = false;
+        nameBox.IsVisible = cancelButton.IsVisible = true;
+        applyButton.IsEnabled = true;
+        applyButton.Content = "Create camera";
+        statusText.Text = "Enter the camera name, XYZ position, XYZ target, and field of view.";
+        nameBox.Focus();
+        nameBox.SelectAll();
+    }
+
+    private void EndNewCamera()
+    {
+        draft = null;
+        cameraList.IsEnabled = cameraActions.IsEnabled = true;
+        nameBox.IsVisible = cancelButton.IsVisible = false;
+        applyButton.Content = "Apply transform";
+        RefreshAll();
     }
 
     /// <summary>Writes the transform editors into the selected camera.</summary>
     private void ApplyTransform()
     {
-        if (cameraList.SelectedItem is not SceneCamera camera)
+        SceneCamera? camera = cameraList.SelectedItem as SceneCamera;
+        CameraDefinition? basis = draft ?? camera?.Definition;
+        if (basis == null)
         {
             statusText.Text = "Select a camera first.";
             return;
@@ -262,11 +308,34 @@ internal sealed class CameraManagerWindow : Window
             statusText.Text = "Enter finite XYZ numbers and a field of view between 1 and 179 degrees.";
             return;
         }
-        CameraDefinition definition = camera.Definition.Clone();
+        double distance = (position - target).Length();
+        if (!double.IsFinite(distance) || distance <= 1e-8)
+        {
+            statusText.Text = "Position and target must define a valid viewing direction.";
+            return;
+        }
+
+        CameraDefinition definition = basis.Clone();
         definition.Position = position;
         definition.Target = target;
         definition.FieldOfViewDegrees = fov;
-        session.SetStudioCameraDefinition(camera.Id, definition);
+        if (draft != null)
+        {
+            string? name = nameBox.Text?.Trim();
+            if (string.IsNullOrEmpty(name))
+            {
+                statusText.Text = "Enter a camera name.";
+                return;
+            }
+            EndNewCamera();
+            SaveNewCamera(name, definition);
+            return;
+        }
+        if (camera == null || !session.SetStudioCameraDefinition(camera.Id, definition))
+        {
+            RefreshAll();
+            return;
+        }
         markModified();
         RefreshAll();
         requestPreview();
@@ -278,7 +347,7 @@ internal sealed class CameraManagerWindow : Window
     {
         if (cameraList.SelectedItem is not SceneCamera camera)
         {
-            statusText.Text = "Add a camera from the current viewport to begin.";
+            statusText.Text = "Select a camera, create one manually, or add one from the current view.";
             return;
         }
         CameraDefinition definition = camera.Definition;
@@ -291,17 +360,26 @@ internal sealed class CameraManagerWindow : Window
     /// <summary>Saves the viewport camera under a new name.</summary>
     private void AddCameraFromView()
     {
-        CameraDefinition definition = session.Camera.Snapshot();
+        SaveNewCamera(NextCameraName(), captureView());
+    }
+
+    private string NextCameraName()
+    {
         IReadOnlyList<SceneCamera> cameras = session.GetStudioState().Cameras;
         int number = cameras.Count + 1;
         string name = $"Camera {number}";
         while (cameras.Any(camera => camera.Name == name))
             name = $"Camera {++number}";
-        session.AddStudioCamera(name, definition);
+        return name;
+    }
+
+    private void SaveNewCamera(string name, CameraDefinition definition)
+    {
+        int id = session.AddStudioCamera(name, definition);
         markModified();
-        RefreshAll();
-        cameraList.SelectedItem = session.GetStudioState().Cameras.FirstOrDefault(camera => camera.Name == name);
-        statusText.Text = $"Camera '{name}' saved from the current view.";
+        selectCamera(id);
+        RefreshFromSelection(id);
+        statusText.Text = $"Camera '{name}' created.";
     }
 
     /// <summary>Moves the viewport to the selected camera.</summary>
@@ -325,11 +403,11 @@ internal sealed class CameraManagerWindow : Window
             statusText.Text = "Select a camera first.";
             return;
         }
-        session.SetStudioCameraDefinition(camera.Id, session.Camera.Snapshot());
+        if (!session.SetStudioCameraDefinition(camera.Id, captureView()))
+            return;
         markModified();
         RefreshAll();
-        LoadSelectedTransform();
-        UpdateStatusForSelection();
+        requestPreview();
         statusText.Text = $"Camera '{camera.Name}' updated from the current view.";
     }
 
@@ -344,7 +422,8 @@ internal sealed class CameraManagerWindow : Window
         string? name = await TextPromptDialog.AskAsync(this, "Rename camera", "Camera name:", "Rename");
         if (string.IsNullOrWhiteSpace(name) || name.Trim() == camera.Name)
             return;
-        session.RenameStudioCamera(camera.Id, name);
+        if (!session.RenameStudioCamera(camera.Id, name))
+            return;
         markModified();
         RefreshAll();
     }
@@ -357,7 +436,9 @@ internal sealed class CameraManagerWindow : Window
             statusText.Text = "Select a camera first.";
             return;
         }
-        session.RemoveStudioCamera(camera.Id);
+        if (!session.RemoveStudioCamera(camera.Id))
+            return;
+        selectCamera(null);
         markModified();
         RefreshAll();
         statusText.Text = $"Camera '{camera.Name}' and its shots were deleted.";

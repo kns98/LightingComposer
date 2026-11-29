@@ -688,6 +688,7 @@ private async Task OpenRenderSettingsAsync()
     {
         await commandCoordinator.UndoAsync();
         dialogController.RefreshLightEditor();
+        dialogController.RefreshCameraManager();
     }
 
     /// <summary>Redoes the last undone edit and refreshes the light editor.</summary>
@@ -695,6 +696,7 @@ private async Task OpenRenderSettingsAsync()
     {
         await commandCoordinator.RedoAsync();
         dialogController.RefreshLightEditor();
+        dialogController.RefreshCameraManager();
     }
 
     /// <summary>Groups the selected objects into a new parent group.</summary>
@@ -1081,7 +1083,7 @@ private async Task OpenRenderSettingsAsync()
     }
 
     /// <summary>Selects a studio camera from its viewport marker, switching views on double-click.</summary>
-    private void SelectCamera(int? id)
+    private void SelectCamera(int? id, bool fromViewport = true)
     {
         if (id.HasValue)
         {
@@ -1090,17 +1092,18 @@ private async Task OpenRenderSettingsAsync()
             selectionController.DeselectObjectFromViewport();
             session.SetSelectedLight(null);
             session.SetSelectedCamera(id);
-            dialogController.RefreshCameraManager();
-
-            DateTime now = DateTime.UtcNow;
-            if (lastCameraClickId == id && (now - lastCameraClickTime).TotalMilliseconds < 500)
+            if (fromViewport)
             {
-                lastCameraClickId = null;
-                SwitchToCameraView(id.Value);
-                return;
+                DateTime now = DateTime.UtcNow;
+                if (lastCameraClickId == id && (now - lastCameraClickTime).TotalMilliseconds < 500)
+                {
+                    lastCameraClickId = null;
+                    SwitchToCameraView(id.Value);
+                    return;
+                }
+                lastCameraClickId = id;
+                lastCameraClickTime = now;
             }
-            lastCameraClickId = id;
-            lastCameraClickTime = now;
 
             SceneCamera? camera = session.GetStudioState().Cameras.FirstOrDefault(candidate => candidate.Id == id.Value);
             statusText.Text = camera == null
@@ -1112,7 +1115,8 @@ private async Task OpenRenderSettingsAsync()
             session.SetSelectedCamera(null);
         }
 
-        dialogController.RefreshCameraManager();
+        if (fromViewport)
+            dialogController.RefreshCameraManager();
         if (session.HasRenderableScene)
             _ = renderController.RequestRenderAsync(interactive: true);
     }
@@ -1508,8 +1512,14 @@ private async Task OpenRenderSettingsAsync()
     private void OpenCameraManager()
     {
         dialogController.OpenCameraManagerWindow(
-            () => pathText.Text = "Untitled composition (modified)",
-            () => _ = renderController.RequestRenderAsync(interactive: true));
+            () =>
+            {
+                pathText.Text = "Untitled composition (modified)";
+                UpdateHistoryButtons();
+            },
+            () => _ = renderController.RequestRenderAsync(interactive: true),
+            () => renderController.ViewportCamera,
+            id => SelectCamera(id, fromViewport: false));
     }
 
     /// <summary>Opens the motion manager window.</summary>

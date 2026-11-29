@@ -10,7 +10,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
-using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -219,8 +218,16 @@ public sealed class ChristmasTreeClickTests
         return result;
     }
 
-    [AvaloniaTest]
-    public async Task DrawsChristmasTreeWithSimulatedClicks()
+    [Fact]
+    public Task DrawsChristmasTreeWithSimulatedClicks() =>
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(ChristmasTreeClickTests).Assembly)
+            .Dispatch(async () =>
+            {
+                await DrawChristmasTreeAsync();
+                return true;
+            }, CancellationToken.None);
+
+    private async Task DrawChristmasTreeAsync()
     {
         if (Application.Current != null)
         {

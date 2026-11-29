@@ -84,6 +84,8 @@ internal sealed class ComposerRenderController : IDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
+        if (kind == selectedRenderer() && options.FieldOfViewDegrees != renderOptions[kind].FieldOfViewDegrees)
+            session.Camera.UseRendererFieldOfView();
         renderOptions[kind] = options;
     }
 
@@ -156,9 +158,12 @@ internal sealed class ComposerRenderController : IDisposable
         (int width, int height) = ChooseRenderSize(renderer, interactive, options);
         CameraDefinition camera = session.Camera.Snapshot();
         // Both raster backends render with a fixed 72-degree field of view.
-        camera.FieldOfViewDegrees = ComposerRenderOptions.SupportsFieldOfView(renderer)
-            ? options.FieldOfViewDegrees
-            : 72.0;
+        if (!ComposerRenderOptions.SupportsFieldOfView(renderer))
+            camera.FieldOfViewDegrees = 72.0;
+        else if (session.Camera.UsesViewFieldOfView)
+            options = options with { FieldOfViewDegrees = camera.FieldOfViewDegrees };
+        else
+            camera.FieldOfViewDegrees = options.FieldOfViewDegrees;
 
         RenderOptions.SetBitmapInterpolationMode(
             image,

@@ -6,6 +6,7 @@
 // -----------------------------------------------------------------------------
 
 using Avalonia.Controls;
+using LightingShowcase.CameraSystem;
 
 namespace LightingShowcase.Composer;
 
@@ -259,7 +260,11 @@ internal sealed class ComposerDialogController : IDisposable
     }
 
     /// <summary>Opens the camera manager window, activating the open window when present.</summary>
-    public void OpenCameraManagerWindow(Action markModified, Action requestPreview)
+    public void OpenCameraManagerWindow(
+        Action markModified,
+        Action requestPreview,
+        Func<CameraDefinition> captureView,
+        Action<int?> selectCamera)
     {
         if (cameraManagerWindow != null)
         {
@@ -272,6 +277,8 @@ internal sealed class ComposerDialogController : IDisposable
             session,
             markModified,
             requestPreview,
+            captureView,
+            selectCamera,
             onClosed: () =>
             {
                 if (ReferenceEquals(cameraManagerWindow, dialog))

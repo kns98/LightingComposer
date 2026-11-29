@@ -7,8 +7,12 @@ to a PNG sequence plus an animated GIF.
 ## Concepts
 
 - **Cameras** are named viewpoints (position, target, field of view) managed
-  in **Render → Cameras…** (add from view, preview, update from view, rename,
-  delete, numeric transform, marker toggle) and picked up by shots. Deleting
+  in **Render → Cameras…** and picked up by shots. Choose **New camera** to
+  enter a name, XYZ position, XYZ target, and field of view, then click
+  **Create camera**. **Add from view** captures the viewport instead. You can
+  preview, rename, or delete a camera, apply numeric edits, or update it from
+  the viewport. CPU and Vulkan compute previews use the saved field of view.
+  The raster previews use a fixed 72° field of view. Deleting
   a camera deletes its shots. Cameras also live in the viewport like lights:
   magenta markers with a view-direction tick, click to select, drag the axis
   gizmo to move (position and target travel together), double-click a marker
@@ -33,7 +37,7 @@ to a PNG sequence plus an animated GIF.
 
 ## Workflow
 
-1. Frame the viewport and define each camera in **Render → Cameras…**, then open the Studio.
+1. Define each camera manually or from the viewport in **Render → Cameras…**, then open the Studio.
 2. Keyframe motion in **Render → Motion…**: pick an object, pose it in the main window, enter a frame, and Capture. Capturing preserves the trajectory elsewhere; select any key to edit its stored deltas directly (labeled absolute on the first key) with the resulting absolute pose shown. The car in the sample drives this way.
 2. Build shots: name, camera, frames, move, amount.
 3. Scrub to a frame, select an object in the main window, and **Capture
@@ -45,8 +49,8 @@ to a PNG sequence plus an animated GIF.
    renders offscreen, and writes `name.frame-NNNN.png`; then `name.gif` is
    assembled. Cancel stops after the current frame; finished frames are kept.
 
-Studio edits (cameras, shots, keys, settings) apply immediately without undo
-steps and mark the scene modified. Deleting an object prunes its track on the
+Studio edits mark the scene modified. Camera and shot edits participate in
+undo. Deleting an object prunes its track on the
 next studio refresh, save, or load.
 
 ## Headless
