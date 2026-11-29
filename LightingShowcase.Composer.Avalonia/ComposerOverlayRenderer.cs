@@ -947,13 +947,20 @@ internal static class ComposerOverlayRenderer
             return false;
         }
 
+        if (!TryProject(center, camera, width, height, out ProjectedPoint projectedCenter))
+        {
+            geometry = default;
+            return false;
+        }
+
         double maximumExtent = Math.Max(extent.X, Math.Max(extent.Y, extent.Z));
         double distance = (center - camera.Position).Length();
-        double axisLength = Math.Max(maximumExtent * 0.45, distance * 0.075);
-        axisLength = Math.Max(axisLength, 0.05);
+        double preferredLength = Math.Max(0.05, Math.Max(maximumExtent * 0.45, distance * 0.075));
+        double nearDepth = Math.Max(1e-5, camera.NearPlane * 0.25);
+        // Keep every handle in front of the projection cutoff even when an axis points toward the camera.
+        double axisLength = Math.Min(preferredLength, (projectedCenter.Depth - nearDepth) * 0.5);
 
-        if (!TryProject(center, camera, width, height, out ProjectedPoint projectedCenter) ||
-            !TryProject(center + new Vec3(axisLength, 0, 0), camera, width, height, out ProjectedPoint xEnd) ||
+        if (!TryProject(center + new Vec3(axisLength, 0, 0), camera, width, height, out ProjectedPoint xEnd) ||
             !TryProject(center + new Vec3(0, axisLength, 0), camera, width, height, out ProjectedPoint yEnd) ||
             !TryProject(center + new Vec3(0, 0, axisLength), camera, width, height, out ProjectedPoint zEnd))
         {

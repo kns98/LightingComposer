@@ -818,7 +818,7 @@ private async Task OpenRenderSettingsAsync()
         double normalizedX = imagePoint.X / Math.Max(1, renderController.LastRenderWidth);
         double normalizedY = imagePoint.Y / Math.Max(1, renderController.LastRenderHeight);
         ComposerMeshPickResult? hover = session.UpdateMeshHover(
-            session.Camera.Snapshot(),
+            renderController.ViewportCamera,
             normalizedX,
             normalizedY,
             renderController.LastRenderWidth,
@@ -914,23 +914,25 @@ private async Task OpenRenderSettingsAsync()
                 }
                 else
                 {
-                    double normalizedX = imagePoint.X / Math.Max(1, renderController.LastRenderWidth);
-                    double normalizedY = imagePoint.Y / Math.Max(1, renderController.LastRenderHeight);
-                    CameraDefinition camera = session.Camera.Snapshot();
+                    int width = renderController.LastRenderWidth;
+                    int height = renderController.LastRenderHeight;
+                    double normalizedX = imagePoint.X / Math.Max(1, width);
+                    double normalizedY = imagePoint.Y / Math.Max(1, height);
+                    CameraDefinition camera = renderController.ViewportCamera;
                     if (SelectedSelectionMode == ComposerSelectionMode.Object)
                     {
                         int? lightHit = session.PickLightMarker(
                             camera,
                             normalizedX,
                             normalizedY,
-                            renderController.LastRenderWidth,
-                            renderController.LastRenderHeight);
+                            width,
+                            height);
                         int? cameraHit = session.PickCameraMarker(
                             camera,
                             normalizedX,
                             normalizedY,
-                            renderController.LastRenderWidth,
-                            renderController.LastRenderHeight);
+                            width,
+                            height);
                         if (lightHit.HasValue)
                         {
                             SelectLight(lightHit.Value);
@@ -946,8 +948,8 @@ private async Task OpenRenderSettingsAsync()
                                 camera,
                                 normalizedX,
                                 normalizedY,
-                                renderController.LastRenderWidth,
-                                renderController.LastRenderHeight));
+                                width,
+                                height));
                             if (hitId.HasValue)
                             {
                                 selectionController.SelectObject(hitId.Value, preserve);
@@ -979,8 +981,8 @@ private async Task OpenRenderSettingsAsync()
                             camera,
                             normalizedX,
                             normalizedY,
-                            renderController.LastRenderWidth,
-                            renderController.LastRenderHeight,
+                            width,
+                            height,
                             mode));
                         if (picked != null)
                         {
@@ -1015,7 +1017,7 @@ private async Task OpenRenderSettingsAsync()
             double normalizedX = imagePoint.X / Math.Max(1, renderController.LastRenderWidth);
             double normalizedY = imagePoint.Y / Math.Max(1, renderController.LastRenderHeight);
             int? lightHit = session.PickLightMarker(
-                session.Camera.Snapshot(),
+                renderController.ViewportCamera,
                 normalizedX,
                 normalizedY,
                 renderController.LastRenderWidth,
@@ -1142,7 +1144,7 @@ private async Task OpenRenderSettingsAsync()
             return false;
         }
 
-        CameraDefinition camera = session.Camera.Snapshot();
+        CameraDefinition camera = renderController.ViewportCamera;
         if (!ComposerOverlayRenderer.TryHitTranslationAxis(
                 camera,
                 bounds,
@@ -1239,7 +1241,7 @@ private async Task OpenRenderSettingsAsync()
             return false;
         }
 
-        CameraDefinition camera = session.Camera.Snapshot();
+        CameraDefinition camera = renderController.ViewportCamera;
         if (!ComposerOverlayRenderer.TryHitTranslationAxis(
                 camera,
                 bounds,
@@ -1343,14 +1345,17 @@ private async Task OpenRenderSettingsAsync()
             return;
         }
 
-        double normalizedX = imagePoint.X / Math.Max(1, renderController.LastRenderWidth);
-        double normalizedY = imagePoint.Y / Math.Max(1, renderController.LastRenderHeight);
+        int width = renderController.LastRenderWidth;
+        int height = renderController.LastRenderHeight;
+        CameraDefinition camera = renderController.ViewportCamera;
+        double normalizedX = imagePoint.X / Math.Max(1, width);
+        double normalizedY = imagePoint.Y / Math.Max(1, height);
         ComposerMeshPickResult? picked = await Task.Run(() => session.PickMeshElement(
-            session.Camera.Snapshot(),
+            camera,
             normalizedX,
             normalizedY,
-            renderController.LastRenderWidth,
-            renderController.LastRenderHeight,
+            width,
+            height,
             ComposerSelectionMode.Face));
         if (picked == null)
             return;

@@ -413,7 +413,7 @@ internal sealed class ComposerTransformController
         if (!meshComponent && state == null)
             return false;
 
-        CameraDefinition camera = session.Camera.Snapshot();
+        CameraDefinition camera = renderer.ViewportCamera;
         ComposerGizmoMode mode = meshComponent ? ComposerGizmoMode.Translate : selectedGizmoMode();
         if (!ComposerOverlayRenderer.TryHitGizmo(
                 mode,
@@ -494,7 +494,7 @@ internal sealed class ComposerTransformController
             {
                 double angle = PointerAngle(imagePoint.X, imagePoint.Y, current.CenterX, current.CenterY);
                 double angularStep;
-                CameraDefinition camera = session.Camera.Snapshot();
+                CameraDefinition camera = renderer.ViewportCamera;
                 bool hasPlaneVector = ComposerOverlayRenderer.TryGetRotationPlaneVector(
                     camera,
                     renderer.LastRenderWidth,

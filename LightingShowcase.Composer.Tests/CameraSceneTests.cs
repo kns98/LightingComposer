@@ -9,6 +9,31 @@ namespace LightingShowcase.Composer.Tests;
 
 public sealed class CameraSceneTests
 {
+    [Fact]
+    public void CloseSideCameraKeepsObjectGizmosVisibleAndPickable()
+    {
+        CameraDefinition camera = new()
+        {
+            Position = new Vec3(2, 0, 0),
+            Target = Vec3.Zero,
+            Up = new Vec3(0, 1, 0)
+        };
+        Aabb bounds = new(new Vec3(-1, -5, -5), new Vec3(1, 5, 5));
+        const int size = 200;
+
+        foreach (ComposerGizmoMode mode in Enum.GetValues<ComposerGizmoMode>())
+        {
+            RenderImage image = new(size, size, new uint[size * size]);
+            ComposerOverlayRenderer.DrawSelection(image, camera, bounds, gizmoMode: mode, drawBounds: false);
+
+            Assert.Contains(image.PackedRgba32, pixel => pixel != 0 && pixel != 0xffffffffu);
+        }
+
+        Assert.True(ComposerOverlayRenderer.TryHitGizmo(
+            ComposerGizmoMode.Translate, camera, bounds, size, size, 100, 70, out ComposerGizmoHit hit));
+        Assert.Equal(ComposerGizmoAxis.Y, hit.Axis);
+    }
+
     private static CameraDefinition TestView() => new()
     {
         Position = new Vec3(0, 0, -10),

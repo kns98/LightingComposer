@@ -73,6 +73,8 @@ internal sealed class ComposerRenderController : IDisposable
     public bool IsRendering => rendering;
     public int LastRenderWidth { get; private set; } = 1;
     public int LastRenderHeight { get; private set; } = 1;
+    private CameraDefinition? displayedCamera;
+    public CameraDefinition ViewportCamera => displayedCamera ?? session.Camera.Snapshot();
 
     /// <summary>Returns the render options stored for the given renderer.</summary>
     public ComposerRenderOptions GetOptions(ComposerRendererKind kind) => renderOptions[kind];
@@ -153,8 +155,10 @@ internal sealed class ComposerRenderController : IDisposable
         ComposerRenderOptions options = renderOptions[renderer];
         (int width, int height) = ChooseRenderSize(renderer, interactive, options);
         CameraDefinition camera = session.Camera.Snapshot();
-        if (ComposerRenderOptions.SupportsFieldOfView(renderer))
-            camera.FieldOfViewDegrees = options.FieldOfViewDegrees;
+        // Both raster backends render with a fixed 72-degree field of view.
+        camera.FieldOfViewDegrees = ComposerRenderOptions.SupportsFieldOfView(renderer)
+            ? options.FieldOfViewDegrees
+            : 72.0;
 
         RenderOptions.SetBitmapInterpolationMode(
             image,
@@ -181,13 +185,14 @@ internal sealed class ComposerRenderController : IDisposable
             if (token.IsCancellationRequested || (!interactive && requestVersion != renderVersion))
                 return;
 
+            ShowImage(frame.Image);
+            displayedCamera = camera;
             LastRenderWidth = frame.Image.Width;
             LastRenderHeight = frame.Image.Height;
             lastFrameTimes[renderer] = lastFrameTimes.TryGetValue(renderer, out double previous)
                 ? previous * 0.70 + frame.ElapsedMilliseconds * 0.30
                 : frame.ElapsedMilliseconds;
 
-            ShowImage(frame.Image);
             double fps = frame.ElapsedMilliseconds > 0.001 ? 1000.0 / frame.ElapsedMilliseconds : 0.0;
             long workingSet = Process.GetCurrentProcess().WorkingSet64;
             statusText.Text = $"{rendererLabel}: {frame.ElapsedMilliseconds:0.0} ms ({fps:0.0} FPS) | " +
@@ -262,6 +267,7 @@ internal sealed class ComposerRenderController : IDisposable
         bitmap = null;
         image.Source = null;
         old?.Dispose();
+        displayedCamera = null;
         LastRenderWidth = 1;
         LastRenderHeight = 1;
     }
