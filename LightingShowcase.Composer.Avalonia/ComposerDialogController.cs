@@ -23,6 +23,7 @@ internal sealed class ComposerDialogController : IDisposable
     private AnimationStudioWindow? studioWindow;
     private CameraManagerWindow? cameraManagerWindow;
     private MotionManagerWindow? motionManagerWindow;
+    private MotionScriptWindow? motionScriptWindow;
 
     /// <summary>Creates a controller that owns the composer editor windows and the render settings dialog.</summary>
     public ComposerDialogController(Window owner, ComposerSceneSession session)
@@ -33,7 +34,7 @@ internal sealed class ComposerDialogController : IDisposable
 
     /// <summary>Returns the currently open editor dialog, if any.</summary>
     internal Window? ActiveDialog() =>
-        (Window?)primitiveParametersWindow ?? (Window?)materialEditorWindow ?? (Window?)lightEditorWindow ?? (Window?)studioWindow ?? (Window?)cameraManagerWindow ?? (Window?)motionManagerWindow;
+        (Window?)primitiveParametersWindow ?? (Window?)materialEditorWindow ?? (Window?)lightEditorWindow ?? (Window?)studioWindow ?? (Window?)cameraManagerWindow ?? (Window?)motionManagerWindow ?? (Window?)motionScriptWindow;
 
     /// <summary>Returns true when the primitive parameters window is open for the given object.</summary>
     public bool HasPrimitiveEditorFor(int objectId) => primitiveParametersWindow?.ObjectId == objectId;
@@ -342,6 +343,38 @@ internal sealed class ComposerDialogController : IDisposable
         try { dialog.Close(); } catch { }
     }
 
+    /// <summary>Opens the motion script editor, activating the open window when present.</summary>
+    public void OpenMotionScriptWindow(Action markModified)
+    {
+        if (motionScriptWindow != null)
+        {
+            motionScriptWindow.Activate();
+            return;
+        }
+
+        MotionScriptWindow? dialog = null;
+        dialog = new MotionScriptWindow(
+            session,
+            markModified,
+            onClosed: () =>
+            {
+                if (ReferenceEquals(motionScriptWindow, dialog))
+                    motionScriptWindow = null;
+            });
+        motionScriptWindow = dialog;
+        dialog.Show(owner);
+    }
+
+    /// <summary>Closes the open motion script editor.</summary>
+    public void CloseMotionScriptWindow()
+    {
+        MotionScriptWindow? dialog = motionScriptWindow;
+        if (dialog == null)
+            return;
+        motionScriptWindow = null;
+        try { dialog.Close(); } catch { }
+    }
+
     /// <summary>Opens the animation studio window, activating the open window when present.</summary>
     public void OpenStudioWindow(
         Action markModified,
@@ -404,6 +437,7 @@ internal sealed class ComposerDialogController : IDisposable
         CloseStudioWindow();
         CloseCameraManagerWindow();
         CloseMotionManagerWindow();
+        CloseMotionScriptWindow();
     }
 
     /// <summary>Closes all editor windows owned by this controller.</summary>

@@ -265,6 +265,13 @@ public sealed class StudioTimelineTests
             track.AddKey(new MotionKeyframe(0, Vec3.Zero, Vec3.Zero, new Vec3(1, 1, 1)));
             track.AddKey(new MotionKeyframe(3, new Vec3(1, 2, 3), new Vec3(0.1, 0.2, 0.3), new Vec3(2, 2, 2)));
             scene.MovieSettings = new MovieSettings { Fps = 24, Width = 640, Height = 480, Backend = RenderBackend.Cpu, OutputName = "take1" };
+            scene.MotionScript = """
+                motion "T" duration 1s
+                cast
+                  prop b "box"
+                end
+                move b to (5,0,0) from 0s to 1s linear
+                """;
 
             string path = Path.Combine(directory, "studio.lscn");
             BinarySceneFile.Save(scene, path);
@@ -272,7 +279,7 @@ public sealed class StudioTimelineTests
             using (BinaryReader reader = new(header, System.Text.Encoding.UTF8, leaveOpen: false))
             {
                 Assert.Equal("LSCN", reader.ReadString());
-                Assert.Equal(16, reader.ReadInt32());
+                Assert.Equal(17, reader.ReadInt32());
             }
 
             Scene loaded = new();
@@ -288,10 +295,13 @@ public sealed class StudioTimelineTests
             Assert.Equal("Arc", shot.Name);
             Assert.Equal(camera.Id, shot.CameraId);
             Assert.Equal(StudioShotMove.Orbit, shot.Move);
+            Assert.Equal(scene.MotionScript, loaded.MotionScript);
+            // The embedded script expands on load, replacing the hand keys.
             MotionTrack reloadedTrack = Assert.Single(loaded.MotionTracks);
             Assert.Equal(boxId, reloadedTrack.ObjectId);
-            Assert.Equal(2, reloadedTrack.Keys.Count);
-            Assert.Equal(new Vec3(1, 2, 3), reloadedTrack.Keys[1].Position);
+            Assert.Equal(24, reloadedTrack.Keys.Count);
+            Assert.Equal(0.0, reloadedTrack.Sample(0)!.Position.X, precision: 9);
+            Assert.Equal(5.0 * 23 / 24, reloadedTrack.Sample(23)!.Position.X, precision: 9);
             Assert.Equal(24, loaded.MovieSettings.Fps);
             Assert.Equal("take1", loaded.MovieSettings.OutputName);
             Assert.Equal(camera.Id + 1, loaded.AddStudioCamera("Next", TestCamera()).Id);

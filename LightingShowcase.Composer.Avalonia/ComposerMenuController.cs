@@ -65,6 +65,7 @@ internal sealed class ComposerMenuController
     private readonly MenuItem studioMenuItem;
     private readonly MenuItem cameraMenuItem;
     private readonly MenuItem motionMenuItem;
+    private readonly MenuItem motionScriptMenuItem;
     private readonly MenuItem wireframeMenuItem;
     private readonly MenuItem measureMenuItem;
     private readonly MenuItem[] primitiveMenuItems;
@@ -132,6 +133,7 @@ internal sealed class ComposerMenuController
         Func<Task> animationStudio,
         Func<Task> cameraManager,
         Func<Task> motionManager,
+        Func<Task> motionScript,
         Func<bool> isWireframeChecked,
         Func<Task> toggleWireframe)
     {
@@ -186,6 +188,7 @@ internal sealed class ComposerMenuController
         studioMenuItem = MenuCommand("_Animation Studio…", animationStudio);
         cameraMenuItem = MenuCommand("_Cameras…", cameraManager);
         motionMenuItem = MenuCommand("_Motion…", motionManager);
+        motionScriptMenuItem = MenuCommand("Mo_tion script…", motionScript);
 
         primitiveMenuItems = CreateCommands(primitiveLabels, addPrimitive);
         rendererMenuItems = CreateRadioItems(rendererLabels, "Renderer", selectRenderer);
@@ -224,7 +227,7 @@ internal sealed class ComposerMenuController
         MenuItem axisMenu = new() { Header = "Move _axis lock", ItemsSource = moveAxisMenuItems.Cast<object>().ToArray() };
         MenuItem modeMenu = new() { Header = "_Mode", ItemsSource = new object[] { measureMenuItem, new Separator(), selectionMenu, gizmoMenu, axisMenu } };
         MenuItem rendererMenu = new() { Header = "_Renderer", ItemsSource = rendererMenuItems.Cast<object>().ToArray() };
-        MenuItem renderMenu = new() { Header = "_Render", ItemsSource = new object[] { rendererMenu, new Separator(), wireframeMenuItem, lightingEditorMenuItem, renderSettingsMenuItem, studioMenuItem, cameraMenuItem, motionMenuItem } };
+        MenuItem renderMenu = new() { Header = "_Render", ItemsSource = new object[] { rendererMenu, new Separator(), wireframeMenuItem, lightingEditorMenuItem, renderSettingsMenuItem, studioMenuItem, cameraMenuItem, motionMenuItem, motionScriptMenuItem } };
 
         return new Menu
         {

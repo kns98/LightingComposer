@@ -26,6 +26,13 @@ public sealed class Scene
     public List<MotionTrack> MotionTracks { get; } = new();
     public MovieSettings MovieSettings { get; set; } = new();
 
+    /// <summary>
+    /// Embedded motion script source. When non-empty it is the source of truth for
+    /// MotionTracks: loading and the script editor expand it into tracks, replacing them.
+    /// Empty means hand-keyed tracks, preserved as stored.
+    /// </summary>
+    public string MotionScript { get; set; } = string.Empty;
+
     private readonly SceneMaterials materials = new();
     private BvhNode? bvhRoot;
     private readonly object accelerationGate = new();
@@ -195,6 +202,7 @@ public sealed class Scene
         StudioShots.Clear();
         MotionTracks.Clear();
         MovieSettings = new MovieSettings();
+        MotionScript = string.Empty;
         activeGroups.Clear();
         nextGroupId = 1;
         nextCameraId = 1;
@@ -258,6 +266,22 @@ public sealed class Scene
     {
         HashSet<int> validIds = ObjectGroups.SelectMany(group => group.SelfAndDescendants()).Select(group => group.Id).ToHashSet();
         MotionTracks.RemoveAll(track => !validIds.Contains(track.ObjectId));
+    }
+
+    /// <summary>
+    /// Expands the embedded motion script into MotionTracks at the movie frame rate,
+    /// replacing them. Returns the track and key counts. Does nothing when no script
+    /// is embedded; throws MotionScriptException naming the script line on failure.
+    /// </summary>
+    public (int TrackCount, int KeyCount) ExpandMotionScript()
+    {
+        if (string.IsNullOrWhiteSpace(MotionScript))
+            return (MotionTracks.Count, MotionTracks.Sum(static track => track.Keys.Count));
+        MotionScriptProgram program = MotionScriptParser.Parse(MotionScript);
+        List<MotionTrack> tracks = MotionScriptExpander.Expand(program, this, MovieSettings.Fps);
+        MotionTracks.Clear();
+        MotionTracks.AddRange(tracks);
+        return (tracks.Count, tracks.Sum(static track => track.Keys.Count));
     }
 
     /// <summary>Begins a recursive scene object group. Nested calls attach completed children to the active parent.</summary>

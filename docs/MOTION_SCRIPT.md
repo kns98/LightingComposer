@@ -1,0 +1,103 @@
+# Motion Script
+
+A typed mini-language for authoring object motion as reusable subroutines.
+A script embeds in the scene file (`.lscene` v17+) as its motion source of
+truth; loading and the script editor expand it into `MotionTrack` keys at
+the movie frame rate. Frontend tools generate this text instead of raw keys.
+
+Open the editor in **Render → Motion script…**. **Apply** parses and expands
+the text, replacing every track; **Clear** drops the script and keeps the
+tracks as hand-keyed. When a script is embedded, hand edits in **Motion…**
+still work but the next Apply or reload replaces them. Scenes without a
+script behave exactly as before.
+
+The sample film is authored this way: see
+`models/FootBall/FootBall.motion` next to its scene.
+
+## Rules in brief
+
+- Only three primitives exist: `move`, `rotate`, `scale`.
+- `to` goes there and stays: one-way anchors that chain and hold.
+- `by` swings out and comes back: one excursion per statement, peaking
+  mid-window, net zero. Repetition comes only from calling moves again.
+- Timing is in seconds; the engine samples at the movie fps. Shots still
+  count frames, so changing fps also means re-timing shots.
+- The scene file carries the rest pose (time 0). `to`-chains build on it;
+  `by`-layers sum on top. Expansion is deterministic.
+- The only computation is an optional minus sign on a parameter (`-swing`).
+  Every other number is precomputed by the author.
+
+## Types
+
+Annotations appear only in sub signatures (the cast block already has them);
+there are no variables, so nothing else needs annotating.
+
+| Type | Meaning |
+|---|---|
+| `time` | Timestamps: `3.917s`. Bare numbers mean seconds. |
+| `angle` | Rotations: `28deg`. Bare numbers mean degrees. |
+| `dist` | Scene-unit distances: `0.05`. Bare; no suffix exists. |
+| `num` | Unitless scalars: scale amounts. |
+| `pos` | `(dist,dist,dist)`: move targets and offsets. |
+| `rot` | `(angle,angle,angle)`: rotate targets and offsets. |
+| `scl` | `(num,num,num)`: scale targets and offsets. |
+| `rig` | A cast rig; the only type with members. |
+| `prop` | A cast prop; used whole, never has members. |
+| `joint` | A rig member (`rig.root`, `rig.near.thigh`, …). |
+
+There is no `int`: nothing counts. Subs are procedures: no return value,
+defaults are literals only, and subs may be called in any order (recursion
+is an error). Bare numbers coerce to whatever the position expects, so
+`spin=(152,0,1318)` is degrees because `spin` is `rot`.
+
+`move` takes `pos`, `rotate` takes `rot`, `scale` takes `scl`, for `to` and
+`by` alike. Tuple components are literals, parameters, or negated
+parameters. Whole-tuple parameters pass through only: never split, never
+negated as a whole. Member access is only allowed on rigs; primitives take
+a joint or a prop (`passer` alone is an error hinting `passer.root`).
+
+Rig members resolve by naming convention against the rig's groups: `root`,
+or `near|far` with `thigh|shin|boot|upperarm|forearm|hand` (matching group
+names such as `Near thigh`). `rotate` on a limb pivots about its joint and
+the engine chains limbs forward-kinematically so segments stay connected.
+
+## Windows and composition
+
+`from A to B` spreads a move over time (smooth by default, `linear` opts
+out); `to V at T` snaps. Every window requires A < B, checked per call, so
+a dive peak outside its window fails. Two `to`-windows overlapping on one
+target and channel is an error — `to` chains must abut, never overlap —
+while `by`-layers may overlap freely and sum. A `by` snap (`at`) is
+rejected: an excursion needs a range. A `to` snap inside a `to`-window, or
+exactly at its start, is rejected as dead; a snap at a window end applies
+after it.
+
+Overlapping moves on one target sum per frame (anchors plus layers), so a
+kick can land mid-step and a celebration can start while still running.
+
+## Example
+
+```
+motion "Demo" duration 4s
+
+cast
+  rig  hero "Hero"
+  prop ball "Ball"
+end
+
+sub hop(rig: rig, start: time, end: time, height: dist = 0.3)
+  move rig.root by (0,height,0) from start to end
+end
+
+move hero.root to (2,0,0) from 0s to 4s linear
+call hop(hero, 1s, 2s)
+call hop(hero, 2s, 3s)
+call hop(hero, 3s, 4s)
+```
+
+## Limits
+
+- Expansion samples `duration × fps` frames, capped at 3600 with an error.
+- Shots are frame counts: fps changes need shot re-timing (future work).
+- A broken embedded script never breaks loading: the stored tracks are
+  kept and the editor surfaces the error on Apply.

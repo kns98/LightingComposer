@@ -40,7 +40,7 @@ as a single PNG, a PNG sequence, an animated GIF, or a PNG sequence with a GIF.
 ## Workflow
 
 1. Define each camera manually or from the viewport in **Render → Cameras…**, then open the Studio.
-2. Keyframe motion in **Render → Motion…**: pick an object, pose it in the main window, enter a frame, and Capture. Capturing preserves the trajectory elsewhere; select any key to edit its stored deltas directly (labeled absolute on the first key) with the resulting absolute pose shown. The car in the sample drives this way.
+2. Keyframe motion in **Render → Motion…**: pick an object, pose it in the main window, enter a frame, and Capture. Capturing preserves the trajectory elsewhere; select any key to edit its stored deltas directly (labeled absolute on the first key) with the resulting absolute pose shown. The car in the sample drives this way. For reusable, frontend-generated motion, author a [motion script](MOTION_SCRIPT.md) in **Render → Motion script…** instead: Apply expands it into these same tracks. The football film is scripted that way.
 2. Build shots: name, camera, frames, move, amount.
 3. Scrub to a frame, select an object in the main window, and **Capture
    keyframe**; repeat along the timeline. Click a key to jump the scrubber.

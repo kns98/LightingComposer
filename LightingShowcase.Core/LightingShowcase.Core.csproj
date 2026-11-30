@@ -54,6 +54,7 @@
     <Compile Include="../Scene/SceneCamera.cs" Link="Scene/SceneCamera.cs" />
     <Compile Include="../Scene/StudioShot.cs" Link="Scene/StudioShot.cs" />
     <Compile Include="../Scene/MotionTrack.cs" Link="Scene/MotionTrack.cs" />
+    <Compile Include="../Scene/MotionScript/*.cs" LinkBase="Scene/MotionScript" />
     <Compile Include="../Scene/MovieSettings.cs" Link="Scene/MovieSettings.cs" />
     <Compile Include="../Scene/SceneObjectGroup.cs" Link="Scene/SceneObjectGroup.cs" />
     <Compile Include="../Scene/ScenePrimitive.cs" Link="Scene/ScenePrimitive.cs" />

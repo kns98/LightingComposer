@@ -347,6 +347,57 @@ internal sealed partial class ComposerSceneSession
         }
     }
 
+    /// <summary>Returns the embedded motion script source, or empty when hand-keyed.</summary>
+    public string GetMotionScript()
+    {
+        sceneGate.Wait();
+        try
+        {
+            return scene.MotionScript;
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Atomically stores the script and expands it into motion tracks, replacing them.
+    /// Empty text clears the script and keeps the tracks as hand-keyed. Returns track
+    /// and key counts; throws MotionScriptException without touching the scene on failure.
+    /// </summary>
+    public (int TrackCount, int KeyCount, bool Cleared) ApplyMotionScript(string text)
+    {
+        string script = text ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(script))
+        {
+            sceneGate.Wait();
+            try
+            {
+                scene.MotionScript = string.Empty;
+                return (scene.MotionTracks.Count, scene.MotionTracks.Sum(static track => track.Keys.Count), true);
+            }
+            finally
+            {
+                sceneGate.Release();
+            }
+        }
+        MotionScriptProgram program = MotionScriptParser.Parse(script);
+        sceneGate.Wait();
+        try
+        {
+            List<MotionTrack> tracks = MotionScriptExpander.Expand(program, scene, scene.MovieSettings.Fps);
+            scene.MotionScript = script;
+            scene.MotionTracks.Clear();
+            scene.MotionTracks.AddRange(tracks);
+            return (tracks.Count, tracks.Sum(static track => track.Keys.Count), false);
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
     /// <summary>Captures every group transform for studio posing restore.</summary>
     public Dictionary<int, MotionPose> CaptureStudioPoses()
     {

@@ -1,0 +1,203 @@
+# FootBall.motion - motion script for the Foot Ball film.
+#
+# Typed subroutines (step, kick, pump, hop, dive, roll, squash) built from
+# move/rotate/scale primitives. Timing is in seconds; the engine samples at
+# the movie fps. Targets resolve against scene group names in the cast block.
+# Full language spec: docs/MOTION_SCRIPT.md.
+
+motion "Foot Ball" duration 30s
+
+cast
+  rig  passer  "Home 04 | Passer"
+  rig  striker "Home 09 | Striker"
+  rig  keeper  "Away 01 | Goalkeeper"
+  prop ball    "Football"
+  prop home0   "Home score before goal"
+  prop home1   "Home score after goal"
+end
+
+# ---------------- reusable moves ----------------
+
+# one gait cycle over start..end: limbs swing out and back (net zero),
+# body bobs once. stamped ~1.2s at a time; travel is separate.
+sub step(rig: rig, start: time, end: time, swing: angle = 28deg, arm: angle = 20deg, lift: dist = 0.05)
+  move   rig.root           by (0,lift,0)   from start to end
+  rotate rig.near.thigh    by (0,0,-swing) from start to end
+  rotate rig.far.thigh     by (0,0,swing)  from start to end
+  rotate rig.near.shin     by (0,0,-swing) from start to end
+  rotate rig.far.shin      by (0,0,swing)  from start to end
+  rotate rig.near.boot     by (0,0,swing)  from start to end
+  rotate rig.far.boot      by (0,0,-swing) from start to end
+  rotate rig.near.upperarm by (0,0,arm)    from start to end
+  rotate rig.far.upperarm  by (0,0,-arm)   from start to end
+  rotate rig.near.forearm  by (0,0,arm)    from start to end
+  rotate rig.far.forearm   by (0,0,-arm)   from start to end
+  rotate rig.near.hand     by (0,0,arm)    from start to end
+  rotate rig.far.hand      by (0,0,-arm)   from start to end
+end
+
+# kick: near leg swings through, peaking mid-window. same move used at
+# 7.583s (pass) and 20.5s (shot).
+sub kick(rig: rig, start: time, end: time, thigh: angle = 60deg, shin: angle = 40deg, dip: dist = 0.05)
+  rotate rig.near.thigh by (0,0,-thigh) from start to end
+  rotate rig.near.shin  by (0,0,-shin)  from start to end
+  move   rig.root       by (0,-dip,0)   from start to end
+end
+
+# one arms-up pulse. stamped repeatedly through the celebration.
+sub pump(rig: rig, start: time, end: time, raise: angle = 65deg, fwd: angle = 15deg)
+  rotate rig.near.upperarm by (raise,0,-fwd)  from start to end
+  rotate rig.far.upperarm  by (-raise,0,-fwd) from start to end
+  rotate rig.near.forearm  by (raise,0,-fwd)  from start to end
+  rotate rig.far.forearm   by (-raise,0,-fwd) from start to end
+end
+
+# one jump. stamped repeatedly; first stamp lower (ramp-up).
+sub hop(rig: rig, start: time, end: time, height: dist = 0.3)
+  move rig.root by (0,height,0) from start to end
+end
+
+# keeper dive: lean out to full stretch at peak (stays), recover by end.
+# arms pulse out once over the whole dive. yaw param keeps it reusable
+# for a keeper facing any direction (this one faces 180).
+sub dive(rig: rig, start: time, peak: time, end: time, lean: angle = -53deg, yaw: angle = 180deg, spread: angle = 40deg, tilt: angle = 20deg)
+  rotate rig.root           to (lean,yaw,0)       from start to peak
+  rotate rig.root           to (0,yaw,0)          from peak to end
+  rotate rig.near.upperarm by (spread,0,-tilt)  from start to end
+  rotate rig.far.upperarm  by (-spread,0,-tilt) from start to end
+  rotate rig.near.forearm  by (spread,0,-tilt)  from start to end
+  rotate rig.far.forearm   by (-spread,0,-tilt) from start to end
+end
+
+# ball travel: glide to the next waypoint plus spin to its absolute
+# orientation (spin is linear in position, so chaining matches the film).
+sub roll(prop: prop, pos: pos, spin: rot, start: time, end: time)
+  move   prop to pos  from start to end linear
+  rotate prop to spin from start to end linear
+end
+
+# squash on contact: turf bounce and boot strike.
+sub squash(prop: prop, start: time, end: time, amount: num = 0.18)
+  scale prop by (amount,-amount,amount) from start to end
+end
+
+# ---------------- the film ----------------
+
+# --- passer: kickoff, passes at 7.6s, runs upfield, celebrates from 23.9s.
+move passer.root to (-11.40,0,2.60) from 0s to 3.917s linear
+move passer.root to (-10.05,0,2.40) from 3.917s to 7.417s linear
+move passer.root to (-9.85,0,2.36)  from 7.417s to 9.083s linear
+move passer.root to (-7.40,0,2.25)  from 9.083s to 12.5s linear
+move passer.root to (-2.20,0,2.15)  from 12.5s to 18.333s linear
+move passer.root to (3.90,0,2.00)   from 18.333s to 22.417s linear
+move passer.root to (6.65,0,1.95)   from 22.417s to 25.083s linear
+call step(passer, 3.917s, 5.083s, swing=20deg)
+call step(passer, 5.083s, 6.25s, swing=20deg)
+call step(passer, 6.25s, 7.417s, swing=20deg)
+call kick(passer, 7.083s, 8.083s)
+call step(passer, 9.083s, 10.25s, swing=30deg)
+call step(passer, 10.25s, 11.417s, swing=30deg)
+call step(passer, 11.417s, 12.5s, swing=30deg)
+call step(passer, 12.5s, 13.667s, swing=32deg)
+call step(passer, 13.667s, 14.833s, swing=32deg)
+call step(passer, 14.833s, 16s, swing=32deg)
+call step(passer, 16s, 17.167s, swing=32deg)
+call step(passer, 17.167s, 18.333s, swing=32deg)
+call step(passer, 18.333s, 19.667s, swing=34deg)
+call step(passer, 19.667s, 21.083s, swing=34deg)
+call step(passer, 21.083s, 22.417s, swing=34deg)
+call step(passer, 22.417s, 23.75s, swing=30deg)
+call step(passer, 23.75s, 25.083s, swing=30deg)
+call hop(passer, 23.917s, 24.917s, height=0.15)
+call pump(passer, 23.917s, 24.917s)
+call hop(passer, 24.917s, 25.917s)
+call pump(passer, 24.917s, 25.917s)
+call hop(passer, 25.917s, 26.917s)
+call pump(passer, 25.917s, 26.917s)
+call hop(passer, 26.917s, 27.917s)
+call pump(passer, 26.917s, 27.917s)
+call hop(passer, 27.917s, 28.917s)
+call pump(passer, 27.917s, 28.917s)
+call hop(passer, 28.917s, 29.917s)
+call pump(passer, 28.917s, 29.917s)
+
+# --- striker: receives, breaks at goal, shoots at 20.5s, celebrates 22.7s.
+move striker.root to (-4.25,0,-1.80) from 0s to 5.167s linear
+move striker.root to (-2.55,0,-1.42) from 5.167s to 10.833s linear
+move striker.root to (-2.32,0,-1.35) from 10.833s to 13.25s linear
+move striker.root to (-0.18,0,-1.00) from 13.25s to 15s linear
+move striker.root to (2.18,0,-0.55)  from 15s to 16.5s linear
+move striker.root to (4.80,0,-0.45)  from 16.5s to 18.417s linear
+move striker.root to (6.60,0,-0.55)  from 18.417s to 20.417s linear
+move striker.root to (7.75,0,-0.55)  from 20.417s to 22.417s linear
+move striker.root to (8.70,0,-0.30)  from 22.417s to 25.333s linear
+call step(striker, 0s, 1.333s, swing=12deg)
+call step(striker, 1.333s, 2.583s, swing=12deg)
+call step(striker, 2.583s, 3.917s, swing=12deg)
+call step(striker, 3.917s, 5.167s, swing=12deg)
+call step(striker, 5.167s, 6.333s, swing=18deg)
+call step(striker, 6.333s, 7.5s, swing=18deg)
+call step(striker, 7.5s, 8.667s, swing=18deg)
+call step(striker, 8.667s, 9.833s, swing=18deg)
+call step(striker, 9.833s, 10.833s, swing=18deg)
+call step(striker, 13.25s, 14.167s, swing=34deg)
+call step(striker, 14.167s, 15s, swing=34deg)
+call step(striker, 15s, 15.75s, swing=36deg)
+call step(striker, 15.75s, 16.5s, swing=36deg)
+call step(striker, 16.5s, 17.5s, swing=36deg)
+call step(striker, 17.5s, 18.417s, swing=36deg)
+call step(striker, 18.417s, 19.417s, swing=32deg)
+call step(striker, 19.417s, 20.417s, swing=32deg)
+call kick(striker, 20s, 21s)
+call step(striker, 20.417s, 21.417s, swing=25deg)
+call step(striker, 21.417s, 22.417s, swing=25deg)
+call step(striker, 22.417s, 23.417s, swing=20deg)
+call step(striker, 23.417s, 24.417s, swing=20deg)
+call step(striker, 24.417s, 25.333s, swing=20deg)
+call hop(striker, 22.667s, 23.667s, height=0.15)
+call pump(striker, 22.667s, 23.667s)
+call hop(striker, 23.667s, 24.667s)
+call pump(striker, 23.667s, 24.667s)
+call hop(striker, 24.667s, 25.667s)
+call pump(striker, 24.667s, 25.667s)
+call hop(striker, 25.667s, 26.667s)
+call pump(striker, 25.667s, 26.667s)
+call hop(striker, 26.667s, 27.667s)
+call pump(striker, 26.667s, 27.667s)
+call hop(striker, 27.667s, 28.667s)
+call pump(striker, 27.667s, 28.667s)
+call hop(striker, 28.667s, 29.667s)
+call pump(striker, 28.667s, 29.667s)
+
+# --- keeper: shuffles on his line, dives 21.2-23.5s, beaten.
+move keeper.root to (12.55,0,0.06) from 0s to 13.333s linear
+move keeper.root to (12.50,0,0.08) from 13.333s to 19.917s linear
+move keeper.root to (12.55,0,0.14) from 19.917s to 21s linear
+move keeper.root to (12.79,0.28,0.90) from 21s to 21.667s linear
+move keeper.root to (13.00,0.11,1.63) from 21.667s to 22.417s linear
+move keeper.root to (12.97,0,1.66)    from 22.417s to 23.5s linear
+move keeper.root to (12.80,0,1.77)    from 23.5s to 26.667s linear
+call dive(keeper, 21.167s, 21.917s, 23.5s)
+
+# --- ball: passed at 7.6s, dribbled on the break, shot at 20.5s, in at 22.25s.
+call roll(ball, pos=(-6.90,0.55,1.40),  spin=(152,0,1318),  start=7.583s,  end=8.583s)
+call roll(ball, pos=(-4.10,0.32,0.02),  spin=(2,0,783),     start=8.583s,  end=9.667s)
+call roll(ball, pos=(-1.60,0.31,-1.35), spin=(-147,0,306),  start=9.667s,  end=11.333s)
+call roll(ball, pos=(-1.45,0.31,-1.35), spin=(-147,0,277),  start=11.333s, end=13.25s)
+call roll(ball, pos=(0.78,0.31,-1.00),  spin=(-109,0,-149), start=13.25s,  end=15s)
+call roll(ball, pos=(3.15,0.32,-0.55),  spin=(-60,0,-602),  start=15s,     end=16.5s)
+call roll(ball, pos=(5.80,0.31,-0.45),  spin=(-49,0,-1108), start=16.5s,   end=18.417s)
+call roll(ball, pos=(7.65,0.31,-0.55),  spin=(-60,0,-1461), start=18.417s, end=20.5s)
+call roll(ball, pos=(9.30,0.72,-0.95),  spin=(-103,0,-1776), start=20.5s,  end=20.917s)
+call roll(ball, pos=(12.00,1.15,-1.55), spin=(-169,0,-2292), start=20.917s, end=21.5s)
+call roll(ball, pos=(13.80,1.00,-1.90), spin=(-207,0,-2636), start=21.5s,  end=21.917s)
+call roll(ball, pos=(14.90,0.78,-2.05), spin=(-223,0,-2846), start=21.917s, end=22.25s)
+call roll(ball, pos=(14.62,0.34,-2.00), spin=(-218,0,-2792), start=22.25s, end=22.667s)
+call roll(ball, pos=(14.35,0.31,-1.95), spin=(-212,0,-2741), start=22.667s, end=23.75s)
+call squash(ball, 9.5s, 10s)
+call squash(ball, 20.333s, 20.833s)
+
+# --- scoreboard flips 0 -> 1 on the goal at 22.25s, digit pops.
+move home0 to (0,-10,0) from 22.167s to 22.25s linear
+move home1 to (0,0,0)   from 22.167s to 22.25s linear
+scale home1 by (0.4,0.4,0) from 22.25s to 22.75s

@@ -29,7 +29,7 @@ public sealed class BinarySceneSaveOptions
 public static class BinarySceneFile
 {
     private const string Magic = "LSCN";
-    private const int Version = 16;
+    private const int Version = 17;
 
     private enum GeometryKind : byte
     {
@@ -153,6 +153,7 @@ public static class BinarySceneFile
                     writer.Write(scene.MovieSettings.Bounces);
                     writer.Write(scene.MovieSettings.Exposure);
                     writer.Write(scene.MovieSettings.OutputName ?? string.Empty);
+                    writer.Write(scene.MotionScript ?? string.Empty);
 
                     writer.Flush();
                 }
@@ -284,6 +285,20 @@ public static class BinarySceneFile
                 Exposure = reader.ReadDouble(),
                 OutputName = reader.ReadString()
             };
+            scene.MotionScript = version >= 17 ? reader.ReadString() : string.Empty;
+        }
+
+        if (version >= 15 && !string.IsNullOrWhiteSpace(scene.MotionScript))
+        {
+            try
+            {
+                scene.ExpandMotionScript();
+            }
+            catch (MotionScriptException)
+            {
+                // A broken embedded script must never break loading: keep the
+                // stored tracks. The script editor surfaces the error on Apply.
+            }
         }
 
         scene.RebuildWorldGeometry();

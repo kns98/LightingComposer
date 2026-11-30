@@ -116,6 +116,16 @@ internal sealed class MotionManagerWindow : Window
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.78
         });
+        if (!string.IsNullOrWhiteSpace(session.GetMotionScript()))
+        {
+            stack.Children.Add(new TextBlock
+            {
+                Text = "Note: this scene embeds a motion script. Applying it in Render → Motion script… replaces these tracks.",
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.78,
+                FontStyle = FontStyle.Italic
+            });
+        }
         stack.Children.Add(new TextBlock { Text = "Object", FontWeight = FontWeight.SemiBold });
         stack.Children.Add(objectBox);
         stack.Children.Add(new TextBlock
