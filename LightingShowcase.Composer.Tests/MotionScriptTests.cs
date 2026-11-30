@@ -455,6 +455,38 @@ public sealed class MotionScriptTests
     }
 
     [Fact]
+    public void FootballScene_KickStrikesForward()
+    {
+        Scene scene = new();
+        BinarySceneFile.LoadIntoScene(scene, FindRepoFile("models", "FootBall", "FootBall.lscene"));
+
+        SceneObjectGroup passer = scene.ObjectGroups.SelectMany(g => g.SelfAndDescendants()).Single(g => g.Name == "Home 04 | Passer");
+        SceneObjectGroup thighGroup = passer.Children.Single(g => g.Name == "Near thigh");
+        MotionTrack thigh = scene.MotionTracks.Single(t => t.ObjectId == thighGroup.Id);
+        Vec3 dir = SegmentDir(thigh.Sample(91)!);
+        Assert.True(dir.X > 0.3, $"Kick should swing forward (+X) at frame 91, got {dir.X}.");
+    }
+
+    [Fact]
+    public void FootballScene_PumpRaisesOutward()
+    {
+        Scene scene = new();
+        BinarySceneFile.LoadIntoScene(scene, FindRepoFile("models", "FootBall", "FootBall.lscene"));
+
+        SceneObjectGroup passer = scene.ObjectGroups.SelectMany(g => g.SelfAndDescendants()).Single(g => g.Name == "Home 04 | Passer");
+        SceneObjectGroup arm = passer.Children.Single(g => g.Name == "Near upper arm");
+        MotionTrack track = scene.MotionTracks.Single(t => t.ObjectId == arm.Id);
+        Vec3 dir = SegmentDir(track.Sample(293)!);
+        Assert.True(dir.Z > 0.5, $"Near arm should splay outward (+Z) at frame 293, got {dir.Z}.");
+    }
+
+    private static Vec3 SegmentDir(MotionPose pose)
+    {
+        Vec3 dir = SegmentEnd(pose, +1) - SegmentEnd(pose, -1);
+        return dir / dir.Length();
+    }
+
+    [Fact]
     public void FootballScene_LimbsStayConnected()
     {
         Scene scene = new();

@@ -85,3 +85,8 @@ result; re-render it with `render models/HouseDrive/HouseDrive.lscene --timeline
 `models/FootBall/FootBall.lscene` stages the 30-second stick-figure football
 film from `models/FootBall/FootBall.motion`: reusable walk, kick, dive, and
 celebration moves across five shots.
+
+`models/Exercise/Exercise.lscene` stages a 20-second single-shot exercise
+circuit from `models/Exercise/Exercise.motion`: arms up, T-pose, squat, and
+lunge as absolute pose targets in reusable pose subs, plus jumping jacks as
+self-contained excursions.

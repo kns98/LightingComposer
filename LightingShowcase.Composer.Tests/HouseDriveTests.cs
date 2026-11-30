@@ -36,7 +36,8 @@ public sealed class HouseDriveTests
 
         Assert.Equal(new[] { "Establishing", "Tracking", "Arrival" }, scene.StudioCameras.Select(static c => c.Name));
         Assert.Equal(3, scene.StudioShots.Count);
-        Assert.Equal(48, scene.StudioShots.Sum(static s => s.FrameCount));
+        Assert.Equal(new[] { "Wide hold", "Drive by", "Arrival" }, scene.StudioShots.Select(static s => s.Name));
+        Assert.Equal(60, scene.StudioShots.Sum(static s => s.FrameCount));
         Assert.Equal(12, scene.MovieSettings.Fps);
         Assert.Equal("housedrive", scene.MovieSettings.OutputName);
 
@@ -57,7 +58,7 @@ public sealed class HouseDriveTests
         Scene scene = LoadMovie();
 
         IReadOnlyList<StudioFrame> frames = StudioTimeline.ResolveFrames(scene.StudioCameras, scene.StudioShots);
-        Assert.Equal(48, frames.Count);
+        Assert.Equal(60, frames.Count);
 
         MotionTrack track = Assert.Single(scene.MotionTracks);
         MotionPose? start = track.Sample(0);
@@ -66,7 +67,9 @@ public sealed class HouseDriveTests
         Assert.NotNull(end);
         Assert.True(Math.Abs(start.Position.X - end.Position.X) > 5.0);
         Assert.Equal(Math.PI, start.Rotation.Y, precision: 9);
-        Assert.Equal(Math.PI / 2.0, end.Rotation.Y, precision: 9);
+        // A second turn begins at 3.91s, barely started by frame 47.
+        Assert.True(end.Rotation.Y < Math.PI / 2.0);
+        Assert.True(Math.Abs(end.Rotation.Y - Math.PI / 2.0) < 0.001);
     }
 
     [Fact]

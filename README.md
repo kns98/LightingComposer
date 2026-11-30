@@ -30,7 +30,7 @@ Texture licenses: the `textures/` material library ships CC0 1K maps from Poly H
 
 ![Toy car approaching a blue clapboard house with a covered porch, garden trees, and a rail fence](models/HouseDrive/housedrive.gif)
 
-A 48-frame movie at 640×480 and 12 fps, rendered from `models/HouseDrive/HouseDrive.lscene`. A toy car follows the road to a blue clapboard house with a shingled gable roof, brick chimney, divided-light windows, and a covered porch. Three garden trees and a rail fence frame the yard, with an opening for the front walk. The three shots are an establishing orbit, a fixed roadside view as the car passes, and a push-in on the arrival. The car run is a [motion script](models/HouseDrive/HouseDrive.motion) with a turn hidden at the cut.
+A 60-frame movie at 640×480 and 12 fps, rendered from `models/HouseDrive/HouseDrive.lscene`. A toy car follows the road to a blue clapboard house with a shingled gable roof, brick chimney, divided-light windows, and a covered porch. Three garden trees and a rail fence frame the yard, with an opening for the front walk. The three shots are an establishing orbit, a fixed roadside view as the car passes, and a push-in on the arrival. The car run is a [motion script](models/HouseDrive/HouseDrive.motion) with a turn hidden at the cut.
 
 Define cameras in **Render → Cameras…**, author motion as a reusable [motion script](docs/MOTION_SCRIPT.md) in **Render → Motion script…**, and assemble shots in **Render → Animation Studio…**. Export the current frame as a PNG, the full timeline as a PNG sequence or animated GIF, or both. Studio exports use the resolution in **Render → Settings**. Re-render headless with:
 
@@ -48,6 +48,16 @@ An original 30-second stick-figure football film at 640×360 and 12 fps. Five sh
 
 ```bash
 ./run.sh render ./models/FootBall/FootBall.lscene --timeline
+```
+
+### Exercise circuit
+
+![Stick-figure calisthenics: arms up, T-pose, squat, lunge, jumping jacks.](models/Exercise/exercise.gif)
+
+A 20-second single-shot exercise circuit at 640×360 and 12 fps. One figure works through arms up, T-pose, squat, lunge, and two jumping jacks from a typed [motion script](models/Exercise/Exercise.motion): held poses as absolute joint targets plus self-contained jumping-jack excursions, with joint FK keeping every limb connected. Open the [scene](models/Exercise/Exercise.lscene) to inspect it.
+
+```bash
+./run.sh render ./models/Exercise/Exercise.lscene --timeline
 ```
 
 ### Render times

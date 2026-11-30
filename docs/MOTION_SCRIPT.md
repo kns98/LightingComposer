@@ -81,6 +81,13 @@ kick can land mid-step and a celebration can start while still running.
 Use `back` for symmetric swings; when the peak is not centered, write the
 out and return legs as two plain `by` statements instead (the dive does).
 
+Euler angles interpolate component-wise, so keep consecutive `to` targets
+on one channel within 180 degrees per component; beyond that the motion
+takes the long way around. When a pose needs a far equivalent (a T-pose
+arm reads the same at several euler triples), pick the spelling nearest
+the previous anchor — ideally changing only the components that move —
+or bridge the gap with a mid-pose. The exercise sample follows this rule.
+
 ## Example
 
 ```

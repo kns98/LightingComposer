@@ -1,0 +1,102 @@
+# Exercise.motion - motion script for the Exercise circuit film.
+#
+# One figure works a calisthenics circuit: arms up, T-pose, squat, lunge,
+# then two jumping jacks. Held poses are absolute joint targets; the jacks
+# are self-contained excursions. Consecutive targets stay within 180 degrees
+# per component so every interpolation takes the short path, except the
+# deliberate 360 overhead raise, which swings up through the front.
+# Timing is in seconds; the engine samples at the movie fps.
+# Full language spec: docs/MOTION_SCRIPT.md.
+
+motion "Exercise" duration 20s
+
+cast
+  rig athlete "Athlete"
+end
+
+# ---------------- moves ----------------
+
+# Neutral stand: everything to rest.
+sub stand(rig: rig, start: time, end: time)
+  move   rig.root         to (0,0,0)   from start to end
+  rotate rig.near.thigh    to (0,0,180deg) from start to end
+  rotate rig.far.thigh     to (0,0,180deg) from start to end
+  rotate rig.near.shin     to (0,0,180deg) from start to end
+  rotate rig.far.shin      to (0,0,180deg) from start to end
+  rotate rig.near.upperarm to (0,0,180deg) from start to end
+  rotate rig.far.upperarm  to (0,0,180deg) from start to end
+  rotate rig.near.forearm  to (0,0,180deg) from start to end
+  rotate rig.far.forearm   to (0,0,180deg) from start to end
+end
+
+# Arms straight overhead. 360 is 0 facing up; the long way up takes
+# the forward path, like a front raise.
+sub armsup(rig: rig, start: time, end: time)
+  rotate rig.near.upperarm to (0,0,360deg) from start to end
+  rotate rig.far.upperarm  to (0,0,360deg) from start to end
+  rotate rig.near.forearm  to (0,0,360deg) from start to end
+  rotate rig.far.forearm   to (0,0,360deg) from start to end
+end
+
+# Arms straight out to the sides.
+sub tpose(rig: rig, start: time, end: time)
+  rotate rig.near.upperarm to (90deg,0,180deg)  from start to end
+  rotate rig.near.forearm  to (90deg,0,180deg)  from start to end
+  rotate rig.far.upperarm  to (-90deg,0,180deg) from start to end
+  rotate rig.far.forearm   to (-90deg,0,180deg) from start to end
+end
+
+# Squat: thighs forward, shins vertical, arms forward for balance.
+sub squat(rig: rig, start: time, end: time)
+  move   rig.root         to (0,-0.17,0) from start to end
+  rotate rig.near.thigh    to (0,0,230deg) from start to end
+  rotate rig.far.thigh     to (0,0,230deg) from start to end
+  rotate rig.near.upperarm to (0,0,270deg) from start to end
+  rotate rig.far.upperarm  to (0,0,270deg) from start to end
+  rotate rig.near.forearm  to (0,0,270deg) from start to end
+  rotate rig.far.forearm   to (0,0,270deg) from start to end
+end
+
+# Forward lunge on the far leg, back leg straight, arms down.
+sub lunge(rig: rig, start: time, end: time)
+  move   rig.root         to (0,-0.05,0) from start to end
+  rotate rig.near.thigh    to (0,0,165deg) from start to end
+  rotate rig.near.shin     to (0,0,165deg) from start to end
+  rotate rig.far.thigh     to (0,0,210deg) from start to end
+  rotate rig.far.shin      to (0,0,185deg) from start to end
+  rotate rig.near.upperarm to (0,0,180deg) from start to end
+  rotate rig.far.upperarm  to (0,0,180deg) from start to end
+  rotate rig.near.forearm  to (0,0,180deg) from start to end
+  rotate rig.far.forearm   to (0,0,180deg) from start to end
+end
+
+# One jumping jack: legs spread, arms to a V, off the ground and back.
+sub jack(rig: rig, start: time, end: time, spread: angle = 25deg, height: dist = 0.25)
+  move   rig.root         by (0,height,0)   from start to end back
+  rotate rig.near.thigh    by (spread,0,0)  from start to end back
+  rotate rig.far.thigh     by (-spread,0,0) from start to end back
+  rotate rig.near.shin     by (spread,0,0)  from start to end back
+  rotate rig.far.shin      by (-spread,0,0) from start to end back
+  rotate rig.near.upperarm by (115deg,0,0)  from start to end back
+  rotate rig.far.upperarm  by (-115deg,0,0) from start to end back
+  rotate rig.near.forearm  by (115deg,0,0)  from start to end back
+  rotate rig.far.forearm   by (-115deg,0,0) from start to end back
+end
+
+# One slow breath: a small rise and settle.
+sub breathe(rig: rig, start: time, end: time)
+  move rig.root by (0,0.02,0) from start to end back
+end
+
+# ---------------- the circuit ----------------
+
+# Stand is the rest pose; breathe twice, then move.
+call breathe(athlete, 0.5s, 2s)
+call breathe(athlete, 2s, 3.5s)
+call armsup(athlete, 3s, 4.5s)
+call tpose(athlete, 6s, 7.5s)
+call squat(athlete, 9s, 10.5s)
+call lunge(athlete, 12s, 13.5s)
+call stand(athlete, 15s, 16s)
+call jack(athlete, 16s, 17s)
+call jack(athlete, 17s, 18s)

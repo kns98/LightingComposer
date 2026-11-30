@@ -388,38 +388,44 @@ public static class MotionScriptExpander
             Vec3 end1B = center1Rest - restDirs[1] * (lengths[1] / 2.0);
             double sign1 = (end1A - joint1Rest).Length() <= (end1B - joint1Rest).Length() ? 1.0 : -1.0;
             Vec3 joint2Rest = joint1Rest - restDirs[1] * (sign1 * lengths[1]);
-            Vec3 restEndOffset = groups[2]!.Position - joint2Rest;
+            // End-effector offset in the segment's own local frame, so per-frame
+            // orientation applies exactly with no euler arithmetic.
+            Vec3 localEndOffset = TransformConverter.RotateEulerInverse(groups[2]!.Position - joint2Rest, restRots[2]);
 
             for (int frame = 0; frame < frameCount; frame++)
             {
-                Vec3[] offsets = new Vec3[3];
+                Vec3[] rots = new Vec3[3];
                 double[] lengthScale = new double[3];
                 for (int i = 0; i < 3; i++)
                 {
                     SceneObjectGroup group = groups[i]!;
+                    rots[i] = restRots[i];
                     lengthScale[i] = 1.0;
                     if (sampled.TryGetValue(group.Id, out MotionPose[]? poses) && poses != null)
                     {
-                        offsets[i] = poses[frame].Rotation - restRots[i];
+                        rots[i] = poses[frame].Rotation;
                         double restLength = Math.Abs(restScales[i].Y) < 1e-9 ? 1.0 : restScales[i].Y;
                         lengthScale[i] = poses[frame].Scale.Y / restLength;
                         if (!double.IsFinite(lengthScale[i]))
                             lengthScale[i] = 1.0;
                     }
                 }
-                Vec3 dir0 = TransformConverter.RotateEuler(restDirs[0], offsets[0]);
+                // Segment directions come straight from sampled local orientation,
+                // exactly as the renderer will draw them.
+                Vec3 up = new(0, 1, 0);
+                Vec3 dir0 = TransformConverter.RotateEuler(up, rots[0]);
                 double len0 = lengths[0] * lengthScale[0];
                 Vec3 center0 = joint0 - dir0 * (sign0 * len0 / 2.0);
                 Vec3 joint1 = joint0 - dir0 * (sign0 * len0);
 
-                Vec3 dir1 = TransformConverter.RotateEuler(restDirs[1], offsets[1]);
+                Vec3 dir1 = TransformConverter.RotateEuler(up, rots[1]);
                 double len1 = lengths[1] * lengthScale[1];
                 Vec3 center1 = joint1 - dir1 * (sign1 * len1 / 2.0);
                 Vec3 joint2 = joint1 - dir1 * (sign1 * len1);
 
-                Vec3 dir2 = TransformConverter.RotateEuler(restDirs[2], offsets[2]);
+                Vec3 dir2 = TransformConverter.RotateEuler(up, rots[2]);
                 double len2 = lengths[2] * lengthScale[2];
-                Vec3 center2 = joint2 + TransformConverter.RotateEuler(restEndOffset, offsets[2]);
+                Vec3 center2 = joint2 + TransformConverter.RotateEuler(localEndOffset, rots[2]);
 
                 WriteSegment(sampled, groups[0]!, frame, center0, dir0, len0, restScales[0]);
                 WriteSegment(sampled, groups[1]!, frame, center1, dir1, len1, restScales[1]);

@@ -40,13 +40,13 @@ end
 # kick: near leg swings through, peaking mid-window. same move used at
 # 7.583s (pass) and 20.5s (shot).
 sub kick(rig: rig, start: time, end: time, thigh: angle = 60deg, shin: angle = 40deg, dip: dist = 0.05)
-  rotate rig.near.thigh by (0,0,-thigh) from start to end back
-  rotate rig.near.shin  by (0,0,-shin)  from start to end back
-  move   rig.root       by (0,-dip,0)   from start to end back
+  rotate rig.near.thigh by (0,0,thigh) from start to end back
+  rotate rig.near.shin  by (0,0,shin)  from start to end back
+  move   rig.root       by (0,-dip,0)  from start to end back
 end
 
 # one arms-up pulse. stamped repeatedly through the celebration.
-sub pump(rig: rig, start: time, end: time, raise: angle = 65deg, fwd: angle = 15deg)
+sub pump(rig: rig, start: time, end: time, raise: angle = 120deg, fwd: angle = 15deg)
   rotate rig.near.upperarm by (raise,0,-fwd)  from start to end back
   rotate rig.far.upperarm  by (-raise,0,-fwd) from start to end back
   rotate rig.near.forearm  by (raise,0,-fwd)  from start to end back
