@@ -26,11 +26,11 @@ as a single PNG, a PNG sequence, an animated GIF, or a PNG sequence with a GIF.
   of the start radius, so 0.6 pushes to 60%). Moves ease in and out. Shots
   play back to back; a cut hides any change between them.
 - **Motion tracks** keyframe one object's transform on **global** movie
-  frames, so motion continues correctly through cuts. The first key stores an
-  absolute pose; later keys store position/rotation/scale **deltas from the
-  previous key**, so shifting an early key ripples the motion after it.
-  Outside the key range the nearest key holds. Rotation interpolates in the
-  same XYZ euler values the Inspector shows; keep arcs under 180 degrees.
+  frames, so motion continues correctly through cuts. Tracks are derived:
+  author a [motion script](MOTION_SCRIPT.md) in **Render → Motion script…**
+  and Apply expands it into tracks at the movie frame rate, replacing them.
+  Outside the scripted range the nearest pose holds. Rotation interpolates
+  in XYZ euler; keep arcs under 180 degrees.
 - **Export settings** (fps, backend, samples, bounces, exposure, and output
   name) travel with the scene. Studio exports use the width and height from
   **Render → Settings** for the active viewport renderer. The Studio shows
@@ -40,10 +40,10 @@ as a single PNG, a PNG sequence, an animated GIF, or a PNG sequence with a GIF.
 ## Workflow
 
 1. Define each camera manually or from the viewport in **Render → Cameras…**, then open the Studio.
-2. Keyframe motion in **Render → Motion…**: pick an object, pose it in the main window, enter a frame, and Capture. Capturing preserves the trajectory elsewhere; select any key to edit its stored deltas directly (labeled absolute on the first key) with the resulting absolute pose shown. The car in the sample drives this way. For reusable, frontend-generated motion, author a [motion script](MOTION_SCRIPT.md) in **Render → Motion script…** instead: Apply expands it into these same tracks. The football film is scripted that way.
-2. Build shots: name, camera, frames, move, amount.
-3. Scrub to a frame, select an object in the main window, and **Capture
-   keyframe**; repeat along the timeline. Click a key to jump the scrubber.
+2. Author motion in **Render → Motion script…**: bind scene objects in the
+   cast block, compose reusable moves from move/rotate/scale primitives,
+   and Apply. Both samples drive this way.
+3. Build shots: name, camera, frames, move, amount.
 4. Scrub or **Play** to preview motion in the viewport. Scrubbing poses the
    live scene and restores it when the Studio closes (**Reset pose** restores
    immediately). Saving while scrubbed keeps the current poses as authored.
@@ -54,8 +54,12 @@ as a single PNG, a PNG sequence, an animated GIF, or a PNG sequence with a GIF.
    both. Cancel keeps any completed PNGs.
 
 Studio edits mark the scene modified. Camera and shot edits participate in
-undo. Deleting an object prunes its track on the
-next studio refresh, save, or load.
+undo. Deleting an object prunes its track on the next studio refresh, save,
+or load; if the script still names the object, the next Apply or reload
+reports the missing target until the script is fixed. Hand-keyed scenes
+from before scripts convert headless with
+`LightingShowcase.Composer convert-motion <scene.lscene>`, which embeds the
+generated script plus a `.motion` sidecar in place.
 
 ## Headless
 
@@ -65,10 +69,14 @@ timeline exactly as stored; per-movie flags (`--fps`, `--width`, `--renderer`,
 the file stays the single source of truth. Ambient, background, shadow, and
 light flags still apply. Movies are capped at 360 frames.
 
-## Sample
+## Samples
 
 `models/HouseDrive/HouseDrive.lscene` stages a toy car driving up to the
 house: three cameras, three shots (orbit, locked-off tracking, push-in), and
-one four-keyframe track whose mid-timeline yaw snap hides inside a cut.
+a scripted car run whose mid-timeline yaw snap hides inside a cut.
 The rendered `models/HouseDrive/housedrive.gif` next to it shows the expected
 result; re-render it with `render models/HouseDrive/HouseDrive.lscene --timeline`.
+
+`models/FootBall/FootBall.lscene` stages the 30-second stick-figure football
+film from `models/FootBall/FootBall.motion`: reusable walk, kick, dive, and
+celebration moves across five shots.

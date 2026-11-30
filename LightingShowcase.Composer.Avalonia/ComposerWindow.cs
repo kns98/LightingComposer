@@ -415,7 +415,6 @@ internal sealed class ComposerWindow : Window
             OpenRenderSettingsAsync,
             () => { OpenAnimationStudio(); return Task.CompletedTask; },
             () => { OpenCameraManager(); return Task.CompletedTask; },
-            () => { OpenMotionManager(); return Task.CompletedTask; },
             () => { OpenMotionScript(); return Task.CompletedTask; },
             () => renderController.GetOptions(SelectedRenderer.Kind).Wireframe,
             ToggleWireframeAsync);
@@ -1638,7 +1637,7 @@ private async Task OpenRenderSettingsAsync()
             busy => SetBusy(busy, busy ? "Rendering movie…" : null),
             () => renderController.GetOptions(SelectedRenderer.Kind),
             () => OpenCameraManager(),
-            () => OpenMotionManager());
+            () => OpenMotionScript());
     }
 
     /// <summary>Opens the camera manager window.</summary>
@@ -1653,13 +1652,6 @@ private async Task OpenRenderSettingsAsync()
             () => _ = renderController.RequestRenderAsync(interactive: true),
             () => renderController.ViewportCamera,
             id => SelectCamera(id, fromViewport: false));
-    }
-
-    /// <summary>Opens the motion manager window.</summary>
-    private void OpenMotionManager()
-    {
-        dialogController.OpenMotionManagerWindow(
-            () => pathText.Text = "Untitled composition (modified)");
     }
 
     /// <summary>Opens the motion script editor.</summary>

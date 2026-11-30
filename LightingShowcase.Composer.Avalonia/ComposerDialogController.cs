@@ -22,7 +22,6 @@ internal sealed class ComposerDialogController : IDisposable
     private LightEditorWindow? lightEditorWindow;
     private AnimationStudioWindow? studioWindow;
     private CameraManagerWindow? cameraManagerWindow;
-    private MotionManagerWindow? motionManagerWindow;
     private MotionScriptWindow? motionScriptWindow;
 
     /// <summary>Creates a controller that owns the composer editor windows and the render settings dialog.</summary>
@@ -34,7 +33,7 @@ internal sealed class ComposerDialogController : IDisposable
 
     /// <summary>Returns the currently open editor dialog, if any.</summary>
     internal Window? ActiveDialog() =>
-        (Window?)primitiveParametersWindow ?? (Window?)materialEditorWindow ?? (Window?)lightEditorWindow ?? (Window?)studioWindow ?? (Window?)cameraManagerWindow ?? (Window?)motionManagerWindow ?? (Window?)motionScriptWindow;
+        (Window?)primitiveParametersWindow ?? (Window?)materialEditorWindow ?? (Window?)lightEditorWindow ?? (Window?)studioWindow ?? (Window?)cameraManagerWindow ?? (Window?)motionScriptWindow;
 
     /// <summary>Returns true when the primitive parameters window is open for the given object.</summary>
     public bool HasPrimitiveEditorFor(int objectId) => primitiveParametersWindow?.ObjectId == objectId;
@@ -233,7 +232,6 @@ internal sealed class ComposerDialogController : IDisposable
     public void RefreshObjectPickers()
     {
         lightEditorWindow?.RefreshAimTargets();
-        motionManagerWindow?.RefreshObjects(keepSelection: true);
     }
 
     /// <summary>Closes the open light editor window.</summary>
@@ -308,38 +306,6 @@ internal sealed class ComposerDialogController : IDisposable
         if (dialog == null)
             return;
         cameraManagerWindow = null;
-        try { dialog.Close(); } catch { }
-    }
-
-    /// <summary>Opens the motion manager window, activating the open window when present.</summary>
-    public void OpenMotionManagerWindow(Action markModified)
-    {
-        if (motionManagerWindow != null)
-        {
-            motionManagerWindow.Activate();
-            return;
-        }
-
-        MotionManagerWindow? dialog = null;
-        dialog = new MotionManagerWindow(
-            session,
-            markModified,
-            onClosed: () =>
-            {
-                if (ReferenceEquals(motionManagerWindow, dialog))
-                    motionManagerWindow = null;
-            });
-        motionManagerWindow = dialog;
-        dialog.Show(owner);
-    }
-
-    /// <summary>Closes the open motion manager window.</summary>
-    public void CloseMotionManagerWindow()
-    {
-        MotionManagerWindow? dialog = motionManagerWindow;
-        if (dialog == null)
-            return;
-        motionManagerWindow = null;
         try { dialog.Close(); } catch { }
     }
 
@@ -436,7 +402,6 @@ internal sealed class ComposerDialogController : IDisposable
     {
         CloseStudioWindow();
         CloseCameraManagerWindow();
-        CloseMotionManagerWindow();
         CloseMotionScriptWindow();
     }
 

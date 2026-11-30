@@ -449,6 +449,70 @@ public sealed class MotionScriptTests
     }
 
     [Fact]
+    public void Converter_RoundTripsSamples()
+    {
+        Scene scene = BoxScene();
+        MotionTrack track = scene.GetOrAddMotionTrack(
+            scene.ObjectGroups.Single(g => g.Name == "Box").Id);
+        track.AddKey(new MotionKeyframe(0, new Vec3(1, 2, 3), new Vec3(0, 0.5, 0), new Vec3(1, 1, 1)));
+        track.AddKey(new MotionKeyframe(5, new Vec3(3, 3, 3), new Vec3(0, 0.5, 0.2), new Vec3(1, 1, 1)));
+        track.AddKey(new MotionKeyframe(10, new Vec3(3, 3, 3), new Vec3(0, 1.0, 0), new Vec3(1, 1, 1)));
+        List<MotionPose?> before = Enumerable.Range(0, 11).Select(track.Sample).ToList();
+
+        string script = MotionScriptConverter.ConvertTracksToScript(scene, 10, "Boxy");
+        Assert.Contains("at 0s", script);
+        scene.MotionScript = script;
+        scene.MovieSettings.Fps = 10;
+        scene.ExpandMotionScript();
+
+        MotionTrack after = TrackFor(scene, "Box");
+        Assert.Equal(11, after.Keys.Count);
+        for (int frame = 0; frame <= 10; frame++)
+        {
+            MotionPose? want = before[frame];
+            MotionPose? got = after.Sample(frame);
+            Assert.NotNull(want);
+            Assert.NotNull(got);
+            Assert.Equal(want!.Position.X, got!.Position.X, precision: 9);
+            Assert.Equal(want.Position.Y, got.Position.Y, precision: 9);
+            Assert.Equal(want.Position.Z, got.Position.Z, precision: 9);
+            Assert.Equal(want.Rotation.X, got.Rotation.X, precision: 9);
+            Assert.Equal(want.Rotation.Y, got.Rotation.Y, precision: 9);
+            Assert.Equal(want.Rotation.Z, got.Rotation.Z, precision: 9);
+        }
+    }
+
+    [Fact]
+    public void Converter_SanitizesAliases()
+    {
+        Scene scene = new();
+        Material material = new(new Vec3(0.5, 0.5, 0.5));
+        foreach (string name in new[] { "My Box!", "end", "My Box?" })
+        {
+            scene.BeginGroup(name);
+            scene.Box(new Vec3(0, 0, 0), new Vec3(1, 1, 1), material);
+            SceneObjectGroup group = scene.EndGroup();
+            scene.GetOrAddMotionTrack(group.Id)
+                .AddKey(new MotionKeyframe(0, new Vec3(1, 0, 0), Vec3.Zero, new Vec3(1, 1, 1)));
+        }
+
+        string script = MotionScriptConverter.ConvertTracksToScript(scene, 12, "Aliases");
+
+        Assert.Contains("prop My_Box_ \"My Box!\"", script);
+        Assert.Contains("prop end_ \"end\"", script);
+        Assert.Contains("prop My_Box__2 \"My Box?\"", script);
+        MotionScriptProgram program = MotionScriptParser.Parse(script);
+        Assert.Equal(3, program.Cast.Count);
+    }
+
+    [Fact]
+    public void Converter_RejectsEmptyTracks()
+    {
+        Scene scene = BoxScene();
+        Assert.Throws<InvalidOperationException>(() => MotionScriptConverter.ConvertTracksToScript(scene, 12, "Empty"));
+    }
+
+    [Fact]
     public void FootballScene_EmbedsScriptAndDerivesTracks()
     {
         Scene scene = new();

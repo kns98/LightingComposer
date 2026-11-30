@@ -73,7 +73,7 @@ internal sealed class MotionScriptWindow : Window
         });
         header.Children.Add(new TextBlock
         {
-            Text = "Typed subroutines (move/rotate/scale) expanded into motion tracks at the movie frame rate. Apply replaces every track; Clear keeps the tracks as hand-keyed.",
+            Text = "Typed subroutines (move/rotate/scale) expanded into motion tracks at the movie frame rate. Apply replaces every track; Clear drops the script and keeps the current tracks.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.78
         });
@@ -125,7 +125,7 @@ internal sealed class MotionScriptWindow : Window
         }
     }
 
-    /// <summary>Clears the script, keeping current tracks as hand-keyed.</summary>
+    /// <summary>Clears the script, keeping the current tracks.</summary>
     private void ClearScript()
     {
         try
@@ -133,7 +133,7 @@ internal sealed class MotionScriptWindow : Window
             (int tracks, _, _) = session.ApplyMotionScript(string.Empty);
             scriptBox.Text = string.Empty;
             markModified();
-            ShowStatus($"Script cleared; {tracks} tracks kept as hand-keyed.", failed: false);
+            ShowStatus($"Script cleared; {tracks} tracks kept.", failed: false);
         }
         catch (MotionScriptException ex)
         {
@@ -145,7 +145,7 @@ internal sealed class MotionScriptWindow : Window
     private void UpdateStatus()
     {
         if (string.IsNullOrWhiteSpace(scriptBox.Text))
-            ShowStatus("No script embedded; tracks are hand-keyed.", failed: false);
+            ShowStatus("No script embedded.", failed: false);
         else
             ShowStatus("Script loaded from the scene; Apply re-expands it.", failed: false);
     }

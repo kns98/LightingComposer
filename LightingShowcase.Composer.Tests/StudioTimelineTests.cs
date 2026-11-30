@@ -249,6 +249,22 @@ public sealed class StudioTimelineTests
     }
 
     [Fact]
+    public void MotionTrack_RelativeRoundTrip()
+    {
+        MotionTrack track = new(7);
+        track.Keys.AddRange(MotionTrack.ToRelative(new[]
+        {
+            new MotionKeyframe(0, new Vec3(1, 2, 3), new Vec3(0, 0.5, 0), new Vec3(1, 1, 1)),
+            new MotionKeyframe(5, new Vec3(4, 6, 8), new Vec3(0, 1.0, 0), new Vec3(2, 2, 2))
+        }));
+
+        Assert.Equal(new Vec3(3, 4, 5), track.Keys[1].Position);
+        List<(int Frame, MotionPose Pose)> absolute = track.AbsolutePoses();
+        Assert.Equal(new Vec3(4, 6, 8), absolute[1].Pose.Position);
+        Assert.Equal(1.0, absolute[1].Pose.Rotation.Y, precision: 12);
+    }
+
+    [Fact]
     public void BinaryScene_RoundTripsStudioStateAndGroupIds()
     {
         string directory = Directory.CreateTempSubdirectory("binary-studio-test").FullName;

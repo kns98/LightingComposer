@@ -7,9 +7,10 @@ the movie frame rate. Frontend tools generate this text instead of raw keys.
 
 Open the editor in **Render → Motion script…**. **Apply** parses and expands
 the text, replacing every track; **Clear** drops the script and keeps the
-tracks as hand-keyed. When a script is embedded, hand edits in **Motion…**
-still work but the next Apply or reload replaces them. Scenes without a
-script behave exactly as before.
+current tracks. Scenes without a script keep whatever tracks they have.
+Legacy hand-keyed scenes convert headless with
+`LightingShowcase.Composer convert-motion <scene.lscene>`, which embeds the
+generated script plus a `.motion` sidecar in place.
 
 The sample film is authored this way: see
 `models/FootBall/FootBall.motion` next to its scene.

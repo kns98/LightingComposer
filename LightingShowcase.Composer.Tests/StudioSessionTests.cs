@@ -71,16 +71,6 @@ public sealed class StudioSessionTests
     }
 
     [Fact]
-    public void Session_KeyframeValidation()
-    {
-        ComposerSceneSession session = new();
-
-        Assert.False(session.AddMotionKeyframe(4242, new MotionKeyframe(0, Vec3.Zero, Vec3.Zero, new Vec3(1, 1, 1))));
-        Assert.False(session.RemoveMotionKeyframe(4242, 0));
-        Assert.False(session.RemoveMotionTrack(4242));
-    }
-
-    [Fact]
     public void Session_MovieSettingsRoundTrip()
     {
         ComposerSceneSession session = new();

@@ -249,12 +249,13 @@ public static class MotionScriptExpander
             bool bSnap = b.End == null;
             if (aSnap && bSnap)
                 return a.Start == b.Start;
-            // A snap takes effect after a window ending exactly at its time, but a
-            // snap at a window start (or strictly inside) would be dead: reject it.
+            // A snap strictly inside a window would be dead: reject it. A snap at a
+            // shared endpoint is meaningful: it seeds a starting window and
+            // overrides after an ending one.
             if (aSnap)
-                return b.Start <= a.Start && a.Start < bEnd;
+                return b.Start < a.Start && a.Start < bEnd;
             if (bSnap)
-                return a.Start <= b.Start && b.Start < aEnd;
+                return a.Start < b.Start && b.Start < aEnd;
             return a.Start < bEnd && b.Start < aEnd;
         }
 
@@ -285,7 +286,7 @@ public static class MotionScriptExpander
             List<FlatOp> anchors = ops
                 .Where(op => op.Channel == channel && op.Mode == MotionMoveMode.To && op.Start <= time)
                 .OrderBy(op => op.Start)
-                .ThenBy(op => op.End == null ? 1 : 0)
+                .ThenBy(op => op.End == null ? 0 : 1)
                 .ThenBy(op => op.Line)
                 .ToList();
             foreach (FlatOp op in anchors)

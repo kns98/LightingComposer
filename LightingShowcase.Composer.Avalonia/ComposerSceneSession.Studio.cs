@@ -282,72 +282,7 @@ internal sealed partial class ComposerSceneSession
         }
     }
 
-    /// <summary>Adds a motion keyframe for the given object. Returns false when the object is missing.</summary>
-    public bool AddMotionKeyframe(int objectId, MotionKeyframe key)
-    {
-        ArgumentNullException.ThrowIfNull(key);
-        sceneGate.Wait();
-        try
-        {
-            if (scene.GroupById(objectId) == null)
-                return false;
-            scene.GetOrAddMotionTrack(objectId).AddKey(key);
-            return true;
-        }
-        finally
-        {
-            sceneGate.Release();
-        }
-    }
-
-    /// <summary>Captures an absolute pose as a keyframe, preserving the trajectory elsewhere.</summary>
-    public bool CaptureMotionKeyframe(int objectId, int frame, MotionPose absolute)
-    {
-        ArgumentNullException.ThrowIfNull(absolute);
-        sceneGate.Wait();
-        try
-        {
-            if (scene.GroupById(objectId) == null)
-                return false;
-            scene.GetOrAddMotionTrack(objectId).CaptureAt(frame, absolute);
-            return true;
-        }
-        finally
-        {
-            sceneGate.Release();
-        }
-    }
-
-    /// <summary>Removes one motion keyframe. Returns true when one existed.</summary>
-    public bool RemoveMotionKeyframe(int objectId, int frame)
-    {
-        sceneGate.Wait();
-        try
-        {
-            MotionTrack? track = scene.MotionTracks.FirstOrDefault(candidate => candidate.ObjectId == objectId);
-            return track != null && track.RemoveKey(frame);
-        }
-        finally
-        {
-            sceneGate.Release();
-        }
-    }
-
-    /// <summary>Removes a whole motion track. Returns true when one existed.</summary>
-    public bool RemoveMotionTrack(int objectId)
-    {
-        sceneGate.Wait();
-        try
-        {
-            return scene.MotionTracks.RemoveAll(track => track.ObjectId == objectId) > 0;
-        }
-        finally
-        {
-            sceneGate.Release();
-        }
-    }
-
-    /// <summary>Returns the embedded motion script source, or empty when hand-keyed.</summary>
+    /// <summary>Returns the embedded motion script source, or empty when no script is stored.</summary>
     public string GetMotionScript()
     {
         sceneGate.Wait();
@@ -363,7 +298,7 @@ internal sealed partial class ComposerSceneSession
 
     /// <summary>
     /// Atomically stores the script and expands it into motion tracks, replacing them.
-    /// Empty text clears the script and keeps the tracks as hand-keyed. Returns track
+    /// Empty text clears the script and keeps the current tracks. Returns track
     /// and key counts; throws MotionScriptException without touching the scene on failure.
     /// </summary>
     public (int TrackCount, int KeyCount, bool Cleared) ApplyMotionScript(string text)

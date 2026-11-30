@@ -1,0 +1,19 @@
+# HouseDrive.motion - converted from 1 hand-keyed motion track(s).
+# Timing is in seconds; the engine samples at the movie fps.
+# Full language spec: docs/MOTION_SCRIPT.md.
+
+motion "HouseDrive" duration 4s
+
+cast
+  prop Car "Car"
+end
+
+move Car to (-11,-1.810756191325117,-11) from 0s to 2.5833333333333335s
+move Car to (-11,-1.7957561913251168,-11) from 2.5833333333333335s to 2.6666666666666665s
+move Car to (0,-1.7957561913251168,-11) from 2.6666666666666665s to 3.9166666666666665s
+
+rotate Car to (0,180,0) at 0s
+rotate Car to (0,180,0) from 0s to 2.5833333333333335s
+rotate Car to (0,90,0) from 2.5833333333333335s to 2.6666666666666665s
+rotate Car to (0,90,0) from 2.6666666666666665s to 3.9166666666666665s
+

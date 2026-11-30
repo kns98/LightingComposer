@@ -40,12 +40,13 @@ public sealed class HouseDriveTests
         Assert.Equal(12, scene.MovieSettings.Fps);
         Assert.Equal("housedrive", scene.MovieSettings.OutputName);
 
+        Assert.Contains("prop Car", scene.MotionScript);
         MotionTrack track = Assert.Single(scene.MotionTracks);
         SceneObjectGroup car = scene.GroupById(track.ObjectId)!;
         Assert.NotNull(car);
         Assert.Equal("Car", car.Name);
         Assert.True(car.Children.Count >= 2);
-        Assert.Equal(4, track.Keys.Count);
+        Assert.Equal(48, track.Keys.Count);
         Assert.DoesNotContain(scene.ObjectGroups.SelectMany(static g => g.SelfAndDescendants()),
             static g => g.Name.IndexOf("fabric", StringComparison.OrdinalIgnoreCase) >= 0);
     }
@@ -69,17 +70,22 @@ public sealed class HouseDriveTests
     }
 
     [Fact]
-    public void HouseDrive_TrackStoresRelativeDeltas()
+    public void HouseDrive_TrackDerivesFromScript()
     {
         Scene scene = LoadMovie();
 
+        Assert.Contains("prop Car", scene.MotionScript);
         MotionTrack track = Assert.Single(scene.MotionTracks);
-        Assert.Equal(4, track.Keys.Count);
-        Assert.Equal(new Vec3(-11, track.Keys[0].Position.Y, 8), track.Keys[0].Position);
-        Assert.Equal(new Vec3(0, 0, -19), track.Keys[1].Position);
-        Assert.Equal(Vec3.Zero, track.Keys[1].Rotation);
-        Assert.Equal(-Math.PI / 2.0, track.Keys[2].Rotation.Y, precision: 9);
-        Assert.Equal(new Vec3(11, 0, 0), track.Keys[3].Position);
+        Assert.Equal(48, track.Keys.Count);
+        MotionPose first = track.Sample(0)!;
+        Assert.Equal(-11.0, first.Position.X, precision: 9);
+        Assert.Equal(8.0, first.Position.Z, precision: 9);
+        MotionPose mid = track.Sample(31)!;
+        Assert.Equal(-11.0, mid.Position.X, precision: 9);
+        Assert.Equal(-11.0, mid.Position.Z, precision: 9);
+        Assert.Equal(Math.PI, mid.Rotation.Y, precision: 9);
+        MotionPose turn = track.Sample(32)!;
+        Assert.Equal(Math.PI / 2.0, turn.Rotation.Y, precision: 9);
     }
 
     [Fact]

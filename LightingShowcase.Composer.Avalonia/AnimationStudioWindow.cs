@@ -273,7 +273,7 @@ internal sealed class AnimationStudioWindow : Window
             Opacity = 0.72,
             FontSize = 12
         });
-        Button manageMotion = Tip(NewButton("Manage motion…"), "Opens the motion manager.");
+        Button manageMotion = Tip(NewButton("Motion script…"), "Opens the motion script editor.");
         manageMotion.Click += (_, _) => openMotion();
         motionRow.Children.Add(manageMotion);
         Grid.SetColumn(manageMotion, 1);

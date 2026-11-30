@@ -25,7 +25,7 @@ internal static class Program
         if (args.Length > 0)
         {
             string command = args[0].ToLowerInvariant();
-            if (command is "render" or "headless" or "export" or "formats" or "export-formats" or "help" or "--help" or "-h")
+            if (command is "render" or "headless" or "export" or "formats" or "export-formats" or "convert-motion" or "help" or "--help" or "-h")
                 return RunCommandLineAsync(args).GetAwaiter().GetResult();
 
             if (command == "compose")
@@ -86,6 +86,9 @@ internal static class Program
             if (command == "export")
                 return RunExport(args.Skip(1).ToArray(), cancellation.Token);
 
+            if (command == "convert-motion")
+                return RunConvertMotion(args.Skip(1).ToArray(), cancellation.Token);
+
 
             if (command is "help" or "--help" or "-h" ||
                 args.Length == 1 ||
@@ -143,6 +146,42 @@ internal static class Program
         return 0;
     }
 
+    /// <summary>Converts hand-keyed tracks to an embedded motion script in place.</summary>
+    private static int RunConvertMotion(string[] args, CancellationToken cancellationToken)
+    {
+        CommandLineArguments values = CommandLineArguments.Parse(args);
+        values.ValidateKnownOptions([]);
+        string scenePath = values.Positionals.FirstOrDefault()
+            ?? throw new ArgumentException("The convert-motion command requires a scene path.");
+
+        using ComposerSceneSession session = new();
+        session.Load(scenePath, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(session.GetMotionScript()))
+            throw new InvalidOperationException("Scene already contains a motion script; clear it in Render → Motion script… before converting.");
+        if (session.GetStudioState().Tracks.Count == 0)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new { scene = scenePath, converted = false, reason = "no motion tracks" },
+                new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }));
+            return 0;
+        }
+
+        string name = Path.GetFileNameWithoutExtension(scenePath);
+        string script = session.WithScene(
+            scene => MotionScriptConverter.ConvertTracksToScript(scene, scene.MovieSettings.Fps, name),
+            cancellationToken);
+        (int tracks, int keys, _) = session.ApplyMotionScript(script);
+        string scriptPath = Path.ChangeExtension(scenePath, ".motion");
+        File.WriteAllText(scriptPath, script);
+        session.WithScene(scene =>
+        {
+            BinarySceneFile.Save(scene, scenePath);
+            return 0;
+        }, cancellationToken);
+        Console.WriteLine(JsonSerializer.Serialize(new { scene = scenePath, script = scriptPath, converted = true, tracks, keys },
+            new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }));
+        return 0;
+    }
+
     /// <summary>Prints CLI usage and returns a success exit code.</summary>
     private static int PrintHelp()
     {
@@ -174,6 +213,10 @@ Common render options:
 Portable export package:
   LightingShowcase.Composer export <scene> --format <id> --output-dir <folder>
   LightingShowcase.Composer export-formats
+
+Motion script conversion:
+  LightingShowcase.Composer convert-motion <scene.lscene>
+  (converts hand-keyed tracks to an embedded script plus a .motion sidecar, in place)
 
 Other:
   LightingShowcase.Composer formats
