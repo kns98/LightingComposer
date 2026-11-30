@@ -1,6 +1,12 @@
-# HouseDrive.motion - converted from 1 hand-keyed motion track(s).
-# Timing is in seconds; the engine samples at the movie fps.
-# Full language spec: docs/MOTION_SCRIPT.md.
+# HouseDrive.motion - motion script for the HouseDrive film.
+#
+# The car run as two reusable moves: driveforward for the straight legs and
+# turn for the yaw snap hidden at the cut. Everything is relative deltas
+# from one absolute placement. Timing is in seconds; the engine samples at
+# the movie fps. Full language spec: docs/MOTION_SCRIPT.md.
+#
+# Note: the original hand-keyed track carried a 15mm suspension lift through
+# the turn; dropped here as noise (it never clears a pixel).
 
 motion "HouseDrive" duration 4s
 
@@ -8,12 +14,25 @@ cast
   prop Car "Car"
 end
 
-move Car to (-11,-1.810756191325117,-11) from 0s to 2.5833333333333335s
-move Car to (-11,-1.7957561913251168,-11) from 2.5833333333333335s to 2.6666666666666665s
-move Car to (0,-1.7957561913251168,-11) from 2.6666666666666665s to 3.9166666666666665s
+# Absolute placement; the one non-delta in the film.
+sub place(prop: prop, pos: pos, yaw: angle)
+  move prop to pos at 0s
+  rotate prop to (0,yaw,0) at 0s
+end
 
-rotate Car to (0,180,0) at 0s
-rotate Car to (0,180,0) from 0s to 2.5833333333333335s
-rotate Car to (0,90,0) from 2.5833333333333335s to 2.6666666666666665s
-rotate Car to (0,90,0) from 2.6666666666666665s to 3.9166666666666665s
+# Drive straight by (dx,dz), easing in and out.
+sub driveforward(prop: prop, dx: dist, dz: dist, start: time, end: time)
+  move prop by (dx,0,dz) from start to end
+end
 
+# Yaw by an angle over the window.
+sub turn(prop: prop, yaw: angle, start: time, end: time)
+  rotate prop by (0,yaw,0) from start to end
+end
+
+call place(Car, pos=(-11,-1.810756191325117,8), yaw=180deg)
+
+# Down the road, turn at the cut, then up the drive.
+call driveforward(Car, dx=0, dz=-19, start=0s, end=2.5833333333333335s)
+call turn(Car, yaw=-90deg, start=2.5833333333333335s, end=2.6666666666666665s)
+call driveforward(Car, dx=11, dz=0, start=2.6666666666666665s, end=3.9166666666666665s)

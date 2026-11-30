@@ -279,8 +279,17 @@ public static class MotionScriptParser
                 throw new MotionScriptException(mode.Line, $"Expected 'to' or 'by' but found '{mode.Text}'.");
             MotionScriptValue value = ParseTupleOrName();
             MotionScriptWindow window = ParseWindow();
-            bool linear = IsIdent("linear") && Next().Kind == TokenKind.Ident;
-            return new MotionPrimitiveStatement(kind, target, mode.Text == "to" ? MotionMoveMode.To : MotionMoveMode.By, value, window, linear, keyword.Line);
+            bool linear = false;
+            bool back = false;
+            while (Peek().Kind == TokenKind.Ident && (Peek().Text == "linear" || Peek().Text == "back"))
+            {
+                Token modifier = Next();
+                if (modifier.Text == "linear")
+                    linear = true;
+                else
+                    back = true;
+            }
+            return new MotionPrimitiveStatement(kind, target, mode.Text == "to" ? MotionMoveMode.To : MotionMoveMode.By, value, window, linear, back, keyword.Line);
         }
 
         private MotionCallStatement ParseCall()
@@ -608,8 +617,10 @@ public static class MotionScriptParser
             MotionScriptValue value = CheckTupleValue(primitive.Value, expected, scope);
             MotionScriptTarget target = CheckTarget(primitive.Target, scope, primitive.Line, forPrimitive: true);
             MotionScriptWindow window = CheckWindow(primitive.Window, scope);
-            if (primitive.Mode == MotionMoveMode.By && window.IsSnap)
-                throw new MotionScriptException(primitive.Line, "Snap windows ('at') are only valid with 'to'; a 'by' excursion needs a range.");
+            if (primitive.Mode == MotionMoveMode.By && window.IsSnap && primitive.Back)
+                throw new MotionScriptException(primitive.Line, "A returning ('back') excursion needs a range; plain 'by' with 'at' is a step change.");
+            if (primitive.Mode == MotionMoveMode.To && primitive.Back)
+                throw new MotionScriptException(primitive.Line, "Only 'by' moves take 'back'; 'to' anchors always stay.");
             return primitive with { Target = target, Value = value, Window = window };
         }
 

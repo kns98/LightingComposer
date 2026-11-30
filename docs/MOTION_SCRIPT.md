@@ -18,9 +18,11 @@ The sample film is authored this way: see
 ## Rules in brief
 
 - Only three primitives exist: `move`, `rotate`, `scale`.
-- `to` goes there and stays: one-way anchors that chain and hold.
-- `by` swings out and comes back: one excursion per statement, peaking
-  mid-window, net zero. Repetition comes only from calling moves again.
+- `to` goes there and stays: absolute one-way anchors that chain and hold.
+- `by` adds a relative delta: ramps over the window and holds after, so
+  legs chain. Appending `back` makes it an excursion that peaks mid-window
+  and returns to zero (swings, hops, pumps). Repetition comes only from
+  calling moves again.
 - Timing is in seconds; the engine samples at the movie fps. Shots still
   count frames, so changing fps also means re-timing shots.
 - The scene file carries the rest pose (time 0). `to`-chains build on it;
@@ -65,16 +67,18 @@ the engine chains limbs forward-kinematically so segments stay connected.
 ## Windows and composition
 
 `from A to B` spreads a move over time (smooth by default, `linear` opts
-out); `to V at T` snaps. Every window requires A < B, checked per call, so
+out); `at T` snaps. Every window requires A < B, checked per call, so
 a dive peak outside its window fails. Two `to`-windows overlapping on one
 target and channel is an error — `to` chains must abut, never overlap —
-while `by`-layers may overlap freely and sum. A `by` snap (`at`) is
-rejected: an excursion needs a range. A `to` snap inside a `to`-window, or
-exactly at its start, is rejected as dead; a snap at a window end applies
-after it.
+while `by`-layers may overlap freely and sum. A `to` snap strictly inside
+a `to`-window is rejected as dead; at shared endpoints snaps seed starting
+windows and override after ending ones. A `back` snap is rejected: an
+excursion needs a range, while a plain `by` snap is a step change.
 
 Overlapping moves on one target sum per frame (anchors plus layers), so a
 kick can land mid-step and a celebration can start while still running.
+Use `back` for symmetric swings; when the peak is not centered, write the
+out and return legs as two plain `by` statements instead (the dive does).
 
 ## Example
 
@@ -87,7 +91,7 @@ cast
 end
 
 sub hop(rig: rig, start: time, end: time, height: dist = 0.3)
-  move rig.root by (0,height,0) from start to end
+  move rig.root by (0,height,0) from start to end back
 end
 
 move hero.root to (2,0,0) from 0s to 4s linear

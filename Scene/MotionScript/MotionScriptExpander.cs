@@ -2,10 +2,11 @@
 // File: Scene/MotionScript/MotionScriptExpander.cs
 // Purpose: Samples a checked motion script into MotionTrack keys.
 //
-// Anchors (to) chain per target and channel while excursions (by) sum on top.
-// Limb rotations pivot about their joints through a forward-kinematics pass so
-// segments stay connected. Expansion is deterministic: same script, scene rest
-// pose, and fps always produce identical keys.
+// Anchors (to) chain per target and channel while deltas (by) sum on top,
+// holding after their windows unless marked back. Limb rotations pivot about
+// their joints through a forward-kinematics pass so segments stay connected.
+// Expansion is deterministic: same script, scene rest pose, and fps always
+// produce identical keys.
 // -----------------------------------------------------------------------------
 
 using LightingShowcase.Math3D;
@@ -30,6 +31,7 @@ public static class MotionScriptExpander
         double Start,
         double? End,
         bool Linear,
+        bool Back,
         int Line);
 
     private sealed record ResolvedRig(SceneObjectGroup Root, Dictionary<string, SceneObjectGroup> Members);
@@ -155,7 +157,7 @@ public static class MotionScriptExpander
                 throw new MotionScriptException(primitive.Line, $"Window start ({start}s) falls outside the 0s..{program.DurationSeconds}s film.");
             if (end != null && end <= start)
                 throw new MotionScriptException(primitive.Line, $"Window end ({end}s) must be after start ({start}s).");
-            ops.Add(new FlatOp(group.Id, channel, primitive.Mode, value, start, end, primitive.Linear, primitive.Line));
+            ops.Add(new FlatOp(group.Id, channel, primitive.Mode, value, start, end, primitive.Linear, primitive.Back, primitive.Line));
         }
 
         private static double TimeOf(MotionScriptValue value) => value switch
@@ -309,10 +311,25 @@ public static class MotionScriptExpander
             Vec3 offset = Vec3.Zero;
             foreach (FlatOp op in ops)
             {
-                if (op.Channel != channel || op.Mode != MotionMoveMode.By || time < op.Start || time > op.End!.Value)
+                if (op.Channel != channel || op.Mode != MotionMoveMode.By || time < op.Start)
                     continue;
-                double p = (time - op.Start) / (op.End!.Value - op.Start);
-                offset += op.Value * (op.Linear ? 1.0 - Math.Abs(2.0 * p - 1.0) : Math.Pow(Math.Sin(Math.PI * p), 2.0));
+                if (op.End == null)
+                {
+                    // Step delta: applies in full from its instant on.
+                    offset += op.Value;
+                }
+                else if (time <= op.End.Value)
+                {
+                    double p = (time - op.Start) / (op.End.Value - op.Start);
+                    offset += op.Back
+                        ? op.Value * (op.Linear ? 1.0 - Math.Abs(2.0 * p - 1.0) : Math.Pow(Math.Sin(Math.PI * p), 2.0))
+                        : op.Value * (op.Linear ? p : Smooth(p));
+                }
+                else if (!op.Back)
+                {
+                    // Plain deltas hold after their window; excursions return.
+                    offset += op.Value;
+                }
             }
             return anchor + offset;
         }

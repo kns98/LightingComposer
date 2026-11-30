@@ -34,7 +34,7 @@ public enum MotionPrimitiveKind
     Scale
 }
 
-/// <summary>Relative excursion (returns) or absolute anchor (stays).</summary>
+/// <summary>Relative delta (ramps and holds, or returns with back) or absolute anchor (stays).</summary>
 public enum MotionMoveMode
 {
     To,
@@ -81,6 +81,7 @@ public sealed record MotionPrimitiveStatement(
     MotionScriptValue Value,
     MotionScriptWindow Window,
     bool Linear,
+    bool Back,
     int Line) : MotionScriptStatement(Line);
 
 /// <summary>One sub invocation with positional and named arguments.</summary>

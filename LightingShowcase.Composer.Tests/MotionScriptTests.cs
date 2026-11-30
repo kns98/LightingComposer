@@ -188,11 +188,11 @@ public sealed class MotionScriptTests
     }
 
     [Fact]
-    public void Parse_RejectsBySnap()
+    public void Parse_RejectsBackSnap()
     {
         MotionScriptException ex = Assert.Throws<MotionScriptException>(() =>
-            MotionScriptParser.Parse(Header + "move b by (1,0,0) at 1s\n"));
-        Assert.Contains("'to'", ex.Message);
+            MotionScriptParser.Parse(Header + "move b by (1,0,0) at 1s back\n"));
+        Assert.Contains("range", ex.Message);
     }
 
     [Fact]
@@ -249,7 +249,7 @@ public sealed class MotionScriptTests
             cast
               prop b "Box"
             end
-            move b by (0,2,0) from 0s to 1s
+            move b by (0,2,0) from 0s to 1s back
             """;
         scene.MovieSettings.Fps = 10;
 
@@ -263,6 +263,47 @@ public sealed class MotionScriptTests
     }
 
     [Fact]
+    public void Expand_ByHoldsAfterWindow()
+    {
+        Scene scene = BoxScene();
+        scene.MotionScript = """
+            motion "T" duration 1s
+            cast
+              prop b "Box"
+            end
+            move b by (0,2,0) from 0s to 0.5s linear
+            """;
+        scene.MovieSettings.Fps = 10;
+
+        scene.ExpandMotionScript();
+
+        MotionTrack track = TrackFor(scene, "Box");
+        Assert.Equal(0.8, track.Sample(2)!.Position.Y, precision: 9);
+        Assert.Equal(2.0, track.Sample(5)!.Position.Y, precision: 9);
+        Assert.Equal(2.0, track.Sample(9)!.Position.Y, precision: 9);
+    }
+
+    [Fact]
+    public void Expand_BySnapIsStepChange()
+    {
+        Scene scene = BoxScene();
+        scene.MotionScript = """
+            motion "T" duration 1s
+            cast
+              prop b "Box"
+            end
+            move b by (0,2,0) at 0.5s
+            """;
+        scene.MovieSettings.Fps = 10;
+
+        scene.ExpandMotionScript();
+
+        MotionTrack track = TrackFor(scene, "Box");
+        Assert.Equal(0.0, track.Sample(4)!.Position.Y, precision: 9);
+        Assert.Equal(2.0, track.Sample(5)!.Position.Y, precision: 9);
+    }
+
+    [Fact]
     public void Expand_ToAndBySum()
     {
         Scene scene = BoxScene();
@@ -272,7 +313,7 @@ public sealed class MotionScriptTests
               prop b "Box"
             end
             move b to (4,0,0) from 0s to 1s linear
-            move b by (0,2,0) from 0s to 1s
+            move b by (0,2,0) from 0s to 1s back
             """;
         scene.MovieSettings.Fps = 10;
 
@@ -380,7 +421,7 @@ public sealed class MotionScriptTests
             cast
               rig r "Rig"
             end
-            rotate r.near.thigh by (0,0,-30deg) from 0s to 1s
+            rotate r.near.thigh by (0,0,-30deg) from 0s to 1s back
             """;
         scene.MovieSettings.Fps = 10;
 
@@ -529,10 +570,17 @@ public sealed class MotionScriptTests
         Assert.Equal(-9.1, kickoff.Position.X, precision: 2);
         Assert.Equal(0.31, kickoff.Position.Y, precision: 2);
         Assert.Equal(2.4, kickoff.Position.Z, precision: 2);
+        MotionPose shot = ball.Sample(246)!;
+        Assert.Equal(7.65, shot.Position.X, precision: 6);
+        Assert.Equal(0.31, shot.Position.Y, precision: 6);
+        Assert.Equal(-0.55, shot.Position.Z, precision: 6);
         MotionTrack passer = TrackFor(scene, "Home 04 | Passer");
         MotionPose start = passer.Sample(0)!;
         Assert.Equal(-11.55, start.Position.X, precision: 9);
         Assert.Equal(0.0, start.Position.Y, precision: 9);
         Assert.Equal(2.6, start.Position.Z, precision: 9);
+        MotionPose run = passer.Sample(89)!;
+        Assert.Equal(-10.05, run.Position.X, precision: 3);
+        Assert.Equal(2.4, run.Position.Z, precision: 3);
     }
 }
