@@ -23,8 +23,9 @@ The sample film is authored this way: see
   legs chain. Appending `back` makes it an excursion that peaks mid-window
   and returns to zero (swings, hops, pumps). Repetition comes only from
   calling moves again.
-- Timing is in seconds; the engine samples at the movie fps. Shots still
-  count frames, so changing fps also means re-timing shots.
+- Timing is in seconds. The engine samples the script at the movie FPS, and
+  **Apply FPS** in Animation Studio also updates shot boundaries to the new
+  frame grid.
 - The scene file carries the rest pose (time 0). `to`-chains build on it;
   `by`-layers sum on top. Expansion is deterministic.
 - The only computation is an optional minus sign on a parameter (`-swing`).

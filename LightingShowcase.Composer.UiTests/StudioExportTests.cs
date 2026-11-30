@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using LightingShowcase.CameraSystem;
 using LightingShowcase.Composer;
 using LightingShowcase.Math3D;
 using LightingShowcase.SceneGraph;
@@ -11,6 +12,45 @@ namespace LightingShowcase.Composer.UiTests;
 
 public sealed class StudioExportTests
 {
+    [Fact]
+    public Task StudioUsesSecondsForShotEditingAndThePlayhead() =>
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(StudioExportTests).Assembly)
+            .Dispatch(() =>
+            {
+                using ComposerSceneSession session = new();
+                int camera = session.AddStudioCamera("Start", new CameraDefinition());
+                session.AddStudioShot("First shot", camera, 24, StudioShotMove.Static, 0);
+                AnimationStudioWindow studio = new(session, () => { }, () => { }, _ => { },
+                    () => ComposerRenderOptions.DefaultsFor(ComposerRendererKind.Raster), () => { }, () => { }, () => { });
+                try
+                {
+                    var controls = studio.GetLogicalDescendants().OfType<Control>().ToList();
+                    var fps = Assert.IsType<TextBox>(controls.Single(control => control.Name == "StudioFps"));
+                    var duration = Assert.IsType<TextBox>(controls.Single(control => control.Name == "ShotDuration"));
+                    var playhead = Assert.IsType<Slider>(controls.Single(control => control.Name == "StudioPlayhead"));
+                    var time = Assert.IsType<TextBlock>(controls.Single(control => control.Name == "StudioTime"));
+                    Assert.Equal("2", duration.Text);
+                    playhead.Value = 1;
+
+                    fps.Text = "30";
+                    Click("Apply FPS");
+                    Assert.Equal(60, Assert.Single(session.GetStudioState().Shots).FrameCount);
+                    Assert.Equal("1 s / 2 s · 30 FPS", time.Text);
+                    Assert.Equal(1, playhead.Value);
+
+                    duration.Text = "2.5";
+                    Click("Update");
+                    Assert.Equal(75, Assert.Single(session.GetStudioState().Shots).FrameCount);
+
+                    void Click(string label) => controls.OfType<Button>().Single(button => Equals(button.Content, label))
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                finally
+                {
+                    studio.Close();
+                }
+            }, CancellationToken.None);
+
     [Fact]
     public Task CurrentFrameUsesViewportRenderSizeWithoutTimeline() =>
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(StudioExportTests).Assembly)

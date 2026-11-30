@@ -84,6 +84,34 @@ public sealed class StudioSessionTests
     }
 
     [Fact]
+    public void FpsChangePreservesThirtySecondTimelineAndResamplesMotionScript()
+    {
+        using ComposerSceneSession session = new();
+        int id = session.InsertPrimitive("Cube");
+        string name = session.GetObjectState(id)!.Name;
+        int camera = session.AddStudioCamera("Wide", TestCamera());
+        session.AddStudioShot("Open", camera, 120, StudioShotMove.Static, 0);
+        session.AddStudioShot("Close", camera, 240, StudioShotMove.Static, 0);
+        session.ApplyMotionScript($"motion \"Test\" duration 30s\ncast\nprop box \"{name}\"\nend\nmove box by (2,0,0) from 2s to 4s\n");
+        StudioState before = session.GetStudioState();
+
+        MovieSettings settings = before.Settings.Clone();
+        settings.Fps = 30;
+        session.UpdateMovieSettings(settings);
+        StudioState after = session.GetStudioState();
+        Assert.Equal(new[] { 300, 600 }, after.Shots.Select(shot => shot.FrameCount));
+        Assert.Equal(900, StudioTimeline.ResolveFrames(after.Cameras, after.Shots).Count);
+        Assert.Equal(1, StudioTimeline.ResolveFrame(after.Cameras, after.Shots, 300)?.ShotIndex);
+        Assert.Equal(before.Tracks[0].Sample(36), after.Tracks[0].Sample(90));
+
+        session.Undo();
+        Assert.Equal(12, session.GetStudioState().Settings.Fps);
+        Assert.Equal(new[] { 120, 240 }, session.GetStudioState().Shots.Select(shot => shot.FrameCount));
+        session.Redo();
+        Assert.Equal(30, session.GetStudioState().Settings.Fps);
+    }
+
+    [Fact]
     public void Scene_TrackHelpers()
     {
         Scene scene = new();

@@ -107,7 +107,7 @@ public sealed class StudioTimelineTests
         Assert.Throws<ArgumentException>(() => StudioTimeline.ResolveFrames(
             new[] { camera }, new[] { new StudioShot("Empty", 1, 0) }));
         Assert.Throws<ArgumentException>(() => StudioTimeline.ResolveFrames(
-            new[] { camera }, new[] { new StudioShot("Long", 1, 361) }));
+            new[] { camera }, new[] { new StudioShot("Long", 1, StudioTimeline.MaxTotalFrames + 1) }));
     }
 
     [Fact]

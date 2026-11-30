@@ -36,8 +36,7 @@ public static class MotionScriptExpander
 
     private sealed record ResolvedRig(SceneObjectGroup Root, Dictionary<string, SceneObjectGroup> Members);
 
-    /// <summary>Maximum sampled frames per expansion (10x the movie cap).</summary>
-    private const int MaxFrames = 3600;
+    private const int MaxFrames = StudioTimeline.MaxTotalFrames;
 
     /// <summary>Samples the program against the scene rest pose into motion tracks.</summary>
     public static List<MotionTrack> Expand(MotionScriptProgram program, Scene scene, int fps)

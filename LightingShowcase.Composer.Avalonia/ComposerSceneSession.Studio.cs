@@ -594,21 +594,49 @@ internal sealed partial class ComposerSceneSession
         sceneGate.Wait();
         try
         {
-            scene.MovieSettings = new MovieSettings
-            {
-                Fps = settings.Fps,
-                Width = settings.Width,
-                Height = settings.Height,
-                Backend = settings.Backend,
-                Samples = settings.Samples,
-                Bounces = settings.Bounces,
-                Exposure = settings.Exposure,
-                OutputName = settings.OutputName
-            };
+            if (scene.MovieSettings.Fps != settings.Fps)
+                RetimeStudio(settings.Fps);
+            scene.MovieSettings = settings.Clone();
         }
         finally
         {
             sceneGate.Release();
         }
+    }
+
+    private void RetimeStudio(int fps)
+    {
+        int previousFps = scene.MovieSettings.Fps;
+        StudioShot[] oldShots = CloneShots();
+        StudioShot[] newShots = CloneShots();
+        long oldEnd = 0;
+        long newEnd = 0;
+        foreach (StudioShot shot in newShots)
+        {
+            oldEnd += shot.FrameCount;
+            long boundary = Math.Max(newEnd + 1, (long)Math.Round((double)oldEnd * fps / previousFps));
+            if (boundary > StudioTimeline.MaxTotalFrames)
+                throw new ArgumentException($"At {fps} FPS the timeline exceeds {StudioTimeline.MaxTotalFrames} frames.");
+            shot.FrameCount = (int)(boundary - newEnd);
+            newEnd = boundary;
+        }
+
+        MotionTrack[] oldTracks = scene.MotionTracks.Select(StudioFrameRateEditCommand.CloneTrack).ToArray();
+        MotionTrack[] newTracks = string.IsNullOrWhiteSpace(scene.MotionScript)
+            ? oldTracks.Select(track => RetimeTrack(track, previousFps, fps)).ToArray()
+            : MotionScriptExpander.Expand(MotionScriptParser.Parse(scene.MotionScript), scene, fps).ToArray();
+        StudioFrameRateEditCommand edit = new(previousFps, fps, oldShots, newShots, oldTracks, newTracks, selectedObjectId);
+        edit.Redo(scene);
+        editHistory.PushApplied(edit);
+    }
+
+    private static MotionTrack RetimeTrack(MotionTrack track, int previousFps, int fps)
+    {
+        MotionTrack result = new(track.ObjectId);
+        var absolute = track.AbsolutePoses().Select(key => new MotionKeyframe(
+            (int)Math.Min(int.MaxValue, Math.Round((double)key.Frame * fps / previousFps)),
+            key.Pose.Position, key.Pose.Rotation, key.Pose.Scale));
+        result.Keys.AddRange(MotionTrack.ToRelative(absolute.GroupBy(key => key.Frame).Select(keys => keys.Last()).ToArray()));
+        return result;
     }
 }

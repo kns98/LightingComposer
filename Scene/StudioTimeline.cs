@@ -16,7 +16,7 @@ public sealed record StudioFrame(int GlobalFrame, int ShotIndex, CameraDefinitio
 /// <summary>Resolves studio shots into per-frame cameras.</summary>
 public static class StudioTimeline
 {
-    public const int MaxTotalFrames = 360;
+    public const int MaxTotalFrames = 3600;
 
     /// <summary>Resolves every shot frame in order, easing moves with smoothstep.</summary>
     public static IReadOnlyList<StudioFrame> ResolveFrames(IReadOnlyList<SceneCamera> cameras, IReadOnlyList<StudioShot> shots)
@@ -25,7 +25,7 @@ public static class StudioTimeline
         if (shots == null) throw new ArgumentNullException(nameof(shots));
 
         Dictionary<int, SceneCamera> byId = cameras.ToDictionary(camera => camera.Id);
-        int total = 0;
+        long total = 0;
         foreach (StudioShot shot in shots)
         {
             if (shot.FrameCount < 1)
@@ -35,7 +35,7 @@ public static class StudioTimeline
         if (total > MaxTotalFrames)
             throw new ArgumentException($"Movies are limited to {MaxTotalFrames} frames; this timeline has {total}.", nameof(shots));
 
-        List<StudioFrame> frames = new(total);
+        List<StudioFrame> frames = new((int)total);
         int global = 0;
         for (int shotIndex = 0; shotIndex < shots.Count; shotIndex++)
         {
@@ -44,12 +44,35 @@ public static class StudioTimeline
                 throw new InvalidOperationException($"Shot '{shot.Name}' references a missing camera.");
             for (int i = 0; i < shot.FrameCount; i++)
             {
-                double t = shot.FrameCount == 1 ? 0.0 : (double)i / (shot.FrameCount - 1);
-                double eased = t * t * (3.0 - 2.0 * t);
-                frames.Add(new StudioFrame(global++, shotIndex, MoveCamera(camera.Definition, shot.Move, shot.MoveAmount, eased)));
+                frames.Add(new StudioFrame(global++, shotIndex, SampleShot(camera.Definition, shot, i)));
             }
         }
         return frames;
+    }
+
+    /// <summary>Resolves one timeline frame for interactive playback.</summary>
+    public static StudioFrame? ResolveFrame(IReadOnlyList<SceneCamera> cameras, IReadOnlyList<StudioShot> shots, int frame)
+    {
+        int local = frame;
+        for (int i = 0; i < shots.Count; i++)
+        {
+            StudioShot shot = shots[i];
+            if (local < 0)
+                return null;
+            if (local < shot.FrameCount)
+            {
+                SceneCamera? camera = cameras.FirstOrDefault(candidate => candidate.Id == shot.CameraId);
+                return camera == null ? null : new StudioFrame(frame, i, SampleShot(camera.Definition, shot, local));
+            }
+            local -= shot.FrameCount;
+        }
+        return null;
+    }
+
+    private static CameraDefinition SampleShot(CameraDefinition camera, StudioShot shot, int localFrame)
+    {
+        double t = shot.FrameCount == 1 ? 0.0 : (double)localFrame / (shot.FrameCount - 1);
+        return MoveCamera(camera, shot.Move, shot.MoveAmount, t * t * (3.0 - 2.0 * t));
     }
 
     /// <summary>Samples object poses for one global frame across all tracks.</summary>

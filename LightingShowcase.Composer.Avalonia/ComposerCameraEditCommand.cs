@@ -65,3 +65,31 @@ internal sealed class CameraCollectionEditCommand : IComposerEditCommand, IFullR
     internal static StudioShot CloneShot(StudioShot source) =>
         new(source.Name, source.CameraId, source.FrameCount, source.Move, source.MoveAmount);
 }
+
+internal sealed record StudioFrameRateEditCommand(
+    int PreviousFps, int Fps, StudioShot[] PreviousShots, StudioShot[] Shots,
+    MotionTrack[] PreviousTracks, MotionTrack[] Tracks, int? SelectionId) : IComposerEditCommand
+{
+    public string Description => "Change animation FPS";
+    public int? UndoSelectionId => SelectionId;
+    public int? RedoSelectionId => SelectionId;
+
+    public void Undo(Scene scene) => Apply(scene, PreviousFps, PreviousShots, PreviousTracks);
+    public void Redo(Scene scene) => Apply(scene, Fps, Shots, Tracks);
+
+    private static void Apply(Scene scene, int fps, StudioShot[] shots, MotionTrack[] tracks)
+    {
+        scene.MovieSettings.Fps = fps;
+        scene.StudioShots.Clear();
+        scene.StudioShots.AddRange(shots.Select(CameraCollectionEditCommand.CloneShot));
+        scene.MotionTracks.Clear();
+        scene.MotionTracks.AddRange(tracks.Select(CloneTrack));
+    }
+
+    internal static MotionTrack CloneTrack(MotionTrack track)
+    {
+        MotionTrack clone = new(track.ObjectId);
+        clone.Keys.AddRange(track.Keys);
+        return clone;
+    }
+}

@@ -6,6 +6,7 @@
 // document modified). Scrubbing and playback pose the live scene transiently and
 // restore it on close; movie renders pose per frame and always restore after.
 // -----------------------------------------------------------------------------
+using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -52,7 +53,7 @@ internal sealed class AnimationStudioWindow : Window
     private readonly ListBox shotList;
     private readonly TextBox shotNameBox;
     private readonly ComboBox shotCameraBox;
-    private readonly TextBox shotFramesBox;
+    private readonly TextBox shotDurationBox;
     private readonly ComboBox shotMoveBox;
     private readonly TextBox shotAmountBox;
     private readonly Slider scrubSlider;
@@ -78,6 +79,8 @@ internal sealed class AnimationStudioWindow : Window
     private bool syncingScrub;
     private bool settingsLoaded;
     private readonly DispatcherTimer playTimer;
+    private readonly Stopwatch playbackClock = new();
+    private int playbackStartFrame;
     private CancellationTokenSource? renderCts;
     private bool rendering;
     private bool closed;
@@ -115,13 +118,14 @@ internal sealed class AnimationStudioWindow : Window
         shotList = new ListBox { MinHeight = 90, MaxHeight = 140 };
         shotNameBox = new TextBox { MinWidth = 140 };
         shotCameraBox = new ComboBox { MinWidth = 160 };
-        shotFramesBox = new TextBox { MinWidth = 64, TextAlignment = TextAlignment.Right, Text = "12" };
+        shotDurationBox = new TextBox { Name = "ShotDuration", MinWidth = 64, TextAlignment = TextAlignment.Right, Text = "1" };
         shotMoveBox = new ComboBox { ItemsSource = Enum.GetValues<StudioShotMove>(), SelectedIndex = 0, MinWidth = 110 };
         shotAmountBox = new TextBox { MinWidth = 80, TextAlignment = TextAlignment.Right, Text = "0" };
-        scrubSlider = new Slider { Minimum = 0, Maximum = 0, MinWidth = 200 };
-        frameLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, MinWidth = 150 };
+        scrubSlider = new Slider { Name = "StudioPlayhead", Minimum = 0, Maximum = 0, MinWidth = 200 };
+        frameLabel = new TextBlock { Name = "StudioTime", VerticalAlignment = VerticalAlignment.Center, MinWidth = 150 };
         playButton = NewButton("Play");
         fpsBox = SmallNumberBox();
+        fpsBox.Name = "StudioFps";
         renderSizeLabel = new TextBlock { Name = "StudioRenderSize", VerticalAlignment = VerticalAlignment.Center };
         exportBox = new ComboBox
         {
@@ -218,7 +222,7 @@ internal sealed class AnimationStudioWindow : Window
         Grid shotFields = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,*"), ColumnSpacing = 8, RowSpacing = 6 };
         AddField(shotFields, "Name", shotNameBox, 0, 0);
         AddField(shotFields, "Camera", shotCameraBox, 0, 2);
-        AddField(shotFields, "Frames", shotFramesBox, 1, 0);
+        AddField(shotFields, "Duration (s)", shotDurationBox, 1, 0);
         AddField(shotFields, "Move", shotMoveBox, 1, 2);
         AddField(shotFields, "Amount", shotAmountBox, 2, 0);
         mainPanel.Children.Add(shotFields);
@@ -244,6 +248,13 @@ internal sealed class AnimationStudioWindow : Window
         mainPanel.Children.Add(shotRow);
 
         mainPanel.Children.Add(Heading("Timeline"));
+        StackPanel rateRow = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+        Button applyFps = NewButton("Apply FPS");
+        applyFps.Click += (_, _) => ApplyFps();
+        rateRow.Children.Add(new TextBlock { Text = "FPS", VerticalAlignment = VerticalAlignment.Center });
+        rateRow.Children.Add(fpsBox);
+        rateRow.Children.Add(applyFps);
+        mainPanel.Children.Add(rateRow);
         Grid scrubRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
         scrubSlider.ValueChanged += (_, _) => OnScrubChanged();
         scrubRow.Children.Add(scrubSlider);
@@ -258,7 +269,7 @@ internal sealed class AnimationStudioWindow : Window
         mainPanel.Children.Add(scrubRow);
         mainPanel.Children.Add(new TextBlock
         {
-            Text = "Scrubbing jumps the viewport to each frame's shot camera and poses the live scene; closing restores. Playing previews the movie in the viewport.",
+            Text = "Scrub or play in seconds. FPS controls how many frames are sampled per second.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.68,
             FontSize = 12
@@ -281,10 +292,9 @@ internal sealed class AnimationStudioWindow : Window
 
         mainPanel.Children.Add(Heading("Export settings"));
         Grid settings = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,*"), ColumnSpacing = 8, RowSpacing = 6 };
-        AddField(settings, "FPS", fpsBox, 0, 0);
-        AddField(settings, "Output", outputNameBox, 0, 2);
+        AddField(settings, "Output", outputNameBox, 0, 0);
+        AddField(settings, "Render size", renderSizeLabel, 0, 2);
         AddField(settings, "Format", exportBox, 1, 0);
-        AddField(settings, "Render size", renderSizeLabel, 1, 2);
         ToolTip.SetTip(renderSizeLabel, "Width and height from Render → Settings for the active viewport renderer.");
         AddField(settings, "Backend", backendBox, 2, 0);
         AddField(settings, "Samples", samplesBox, 2, 2);
@@ -381,7 +391,13 @@ internal sealed class AnimationStudioWindow : Window
     /// <summary>Reloads every list from the session, preserving selections where possible.</summary>
     private void RefreshAll()
     {
+        int previousFps = state.Settings.Fps;
         state = session.GetStudioState();
+        if (previousFps != state.Settings.Fps)
+        {
+            scrubFrame = (int)Math.Round((double)scrubFrame * state.Settings.Fps / previousFps);
+            fpsBox.Text = state.Settings.Fps.ToString(CultureInfo.InvariantCulture);
+        }
         RefreshShotCameraPicker();
         RefreshShotList();
         RefreshScrubRange();
@@ -419,13 +435,15 @@ internal sealed class AnimationStudioWindow : Window
         int total = state.Shots.Sum(static shot => Math.Max(0, shot.FrameCount));
         scrubFrame = Math.Clamp(scrubFrame, 0, Math.Max(0, total - 1));
         syncingScrub = true;
-        scrubSlider.Maximum = Math.Max(0, total - 1);
-        scrubSlider.Value = scrubFrame;
+        int fps = state.Settings.Fps;
+        scrubSlider.Maximum = (double)Math.Max(0, total - 1) / fps;
+        scrubSlider.SmallChange = 1.0 / fps;
+        scrubSlider.LargeChange = 1;
+        scrubSlider.Value = (double)scrubFrame / fps;
         syncingScrub = false;
-        double seconds = state.Settings.Fps > 0 ? (double)total / state.Settings.Fps : 0.0;
         frameLabel.Text = total == 0
-            ? "No frames — add a shot."
-            : $"Frame {scrubFrame + 1}/{total} ({seconds:0.0}s at {state.Settings.Fps} fps)";
+            ? "No shots"
+            : $"{(double)scrubFrame / fps:0.###} s / {(double)total / fps:0.###} s · {fps} FPS";
     }
 
     /// <summary>Updates the output folder label.</summary>
@@ -472,7 +490,7 @@ internal sealed class AnimationStudioWindow : Window
                 }
             }
         }
-        shotFramesBox.Text = shot.FrameCount.ToString(CultureInfo.InvariantCulture);
+        shotDurationBox.Text = ((double)shot.FrameCount / state.Settings.Fps).ToString("0.######", CultureInfo.InvariantCulture);
         shotMoveBox.SelectedItem = shot.Move;
         shotAmountBox.Text = shot.MoveAmount.ToString("0.######", CultureInfo.InvariantCulture);
     }
@@ -495,11 +513,13 @@ internal sealed class AnimationStudioWindow : Window
             statusText.Text = "Add a camera first.";
             return false;
         }
-        if (!TryInt(shotFramesBox.Text, 1, StudioTimeline.MaxTotalFrames, out frames))
+        if (!TryDouble(shotDurationBox.Text, out double seconds) || seconds <= 0 ||
+            seconds > (double)StudioTimeline.MaxTotalFrames / state.Settings.Fps)
         {
-            statusText.Text = $"Shot frames must be between 1 and {StudioTimeline.MaxTotalFrames}.";
+            statusText.Text = $"Enter a duration above zero and up to {(double)StudioTimeline.MaxTotalFrames / state.Settings.Fps:0.######} seconds.";
             return false;
         }
+        frames = Math.Max(1, (int)Math.Round(seconds * state.Settings.Fps));
         if (!TryDouble(shotAmountBox.Text, out amount) || (move == StudioShotMove.Push && amount <= 0.0))
         {
             statusText.Text = move == StudioShotMove.Push
@@ -514,6 +534,8 @@ internal sealed class AnimationStudioWindow : Window
     private void AddShot()
     {
         if (!TryReadShot(out string name, out int cameraId, out int frames, out StudioShotMove move, out double amount))
+            return;
+        if (!FitsTimeline(frames))
             return;
         int index = session.AddStudioShot(name, cameraId, frames, move, amount);
         markModified();
@@ -531,9 +553,19 @@ internal sealed class AnimationStudioWindow : Window
         }
         if (!TryReadShot(out string name, out int cameraId, out int frames, out StudioShotMove move, out double amount))
             return;
+        if (!FitsTimeline(frames - state.Shots[shotList.SelectedIndex].FrameCount))
+            return;
         session.UpdateStudioShot(shotList.SelectedIndex, name, cameraId, frames, move, amount);
         markModified();
         RefreshAll();
+    }
+
+    private bool FitsTimeline(int addedFrames)
+    {
+        if (state.Shots.Sum(shot => (long)shot.FrameCount) + addedFrames <= StudioTimeline.MaxTotalFrames)
+            return true;
+        statusText.Text = $"The timeline can be up to {(double)StudioTimeline.MaxTotalFrames / state.Settings.Fps:0.###} seconds at {state.Settings.Fps} FPS.";
+        return false;
     }
 
     /// <summary>Deletes the selected shot.</summary>
@@ -569,7 +601,12 @@ internal sealed class AnimationStudioWindow : Window
     {
         if (syncingScrub || rendering)
             return;
-        scrubFrame = (int)Math.Round(scrubSlider.Value);
+        scrubFrame = (int)Math.Round(scrubSlider.Value * state.Settings.Fps);
+        if (playTimer.IsEnabled)
+        {
+            playbackStartFrame = scrubFrame;
+            playbackClock.Restart();
+        }
         PoseScrubFrame();
         RefreshScrubRange();
     }
@@ -578,11 +615,9 @@ internal sealed class AnimationStudioWindow : Window
     private void PoseScrubFrame()
     {
         poseSnapshot ??= session.CaptureStudioPoses();
-        state = session.GetStudioState();
         try
         {
-            IReadOnlyList<StudioFrame> frames = StudioTimeline.ResolveFrames(state.Cameras, state.Shots);
-            StudioFrame? frame = frames.FirstOrDefault(candidate => candidate.GlobalFrame == scrubFrame);
+            StudioFrame? frame = StudioTimeline.ResolveFrame(state.Cameras, state.Shots, scrubFrame);
             if (frame != null)
                 session.Camera.ApplyView(frame.Camera);
         }
@@ -630,7 +665,11 @@ internal sealed class AnimationStudioWindow : Window
         }
         if (scrubFrame >= total - 1)
             scrubFrame = 0;
-        playTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(120, 1000 / Math.Max(1, state.Settings.Fps)));
+        PoseScrubFrame();
+        RefreshScrubRange();
+        playbackStartFrame = scrubFrame;
+        playbackClock.Restart();
+        playTimer.Interval = TimeSpan.FromSeconds(1.0 / state.Settings.Fps);
         playTimer.Start();
         playButton.Content = "Stop";
     }
@@ -639,6 +678,7 @@ internal sealed class AnimationStudioWindow : Window
     private void StopPlayback()
     {
         playTimer.Stop();
+        playbackClock.Stop();
         playButton.Content = "Play";
     }
 
@@ -646,19 +686,68 @@ internal sealed class AnimationStudioWindow : Window
     private void AdvancePlayback()
     {
         int total = state.Shots.Sum(static shot => Math.Max(0, shot.FrameCount));
-        if (total == 0 || scrubFrame >= total - 1)
+        if (total == 0)
         {
             StopPlayback();
             return;
         }
-        scrubFrame++;
-        PoseScrubFrame();
-        RefreshScrubRange();
+        double elapsedFrames = playbackClock.Elapsed.TotalSeconds * state.Settings.Fps;
+        int next = (int)Math.Min(total - 1, playbackStartFrame + Math.Floor(elapsedFrames));
+        if (next != scrubFrame)
+        {
+            scrubFrame = next;
+            PoseScrubFrame();
+            RefreshScrubRange();
+        }
+        if (playbackStartFrame + elapsedFrames >= total)
+            StopPlayback();
     }
 
     /// <summary>Reads and validates the movie settings editors.</summary>
     private void RefreshRenderSize(ComposerRenderOptions options) =>
         renderSizeLabel.Text = $"{options.Width} × {options.Height}";
+
+    private void ApplyFps()
+    {
+        if (!TryInt(fpsBox.Text, 1, 50, out int fps))
+        {
+            statusText.Text = "Enter an FPS value from 1 to 50.";
+            return;
+        }
+        MovieSettings settings = session.GetStudioState().Settings;
+        if (settings.Fps != fps)
+        {
+            settings.Fps = fps;
+            if (!ApplyMovieSettings(settings))
+                return;
+        }
+        statusText.Text = $"Timeline set to {fps} FPS.";
+    }
+
+    private bool ApplyMovieSettings(MovieSettings settings)
+    {
+        StopPlayback();
+        bool retiming = settings.Fps != state.Settings.Fps;
+        bool wasScrubbed = retiming && poseSnapshot != null;
+        if (wasScrubbed)
+            RestorePoseSnapshot();
+        try
+        {
+            session.UpdateMovieSettings(settings);
+        }
+        catch (Exception ex) when (ex is ArgumentException or MotionScriptException)
+        {
+            if (wasScrubbed)
+                PoseScrubFrame();
+            statusText.Text = ex.Message;
+            return false;
+        }
+        markModified();
+        RefreshAll();
+        if (wasScrubbed)
+            PoseScrubFrame();
+        return true;
+    }
 
     private bool TryReadSettings(ComposerRenderOptions options, out MovieSettings settings)
     {
@@ -749,6 +838,18 @@ internal sealed class AnimationStudioWindow : Window
         if (!TryReadSettings(options, out MovieSettings settings))
             return;
         RefreshAll();
+        if (!session.HasRenderableScene)
+        {
+            statusText.Text = "Add or open a model before exporting.";
+            return;
+        }
+        if (!export.CurrentFrame && state.Shots.Count == 0)
+        {
+            statusText.Text = "Add a shot to the timeline first.";
+            return;
+        }
+        if (!ApplyMovieSettings(settings))
+            return;
         StudioState exportState = state;
         IReadOnlyList<StudioFrame> frames;
         try
@@ -758,11 +859,6 @@ internal sealed class AnimationStudioWindow : Window
         catch (Exception ex)
         {
             statusText.Text = ex.Message;
-            return;
-        }
-        if (!session.HasRenderableScene)
-        {
-            statusText.Text = "Add or open a model before exporting.";
             return;
         }
         IReadOnlyList<MotionTrack> tracks = exportState.Tracks;
@@ -779,17 +875,6 @@ internal sealed class AnimationStudioWindow : Window
                 tracks = Array.Empty<MotionTrack>();
             }
         }
-        else if (frames.Count == 0)
-        {
-            statusText.Text = "Add a shot to the timeline first.";
-            return;
-        }
-
-        StopPlayback();
-        session.UpdateMovieSettings(settings);
-        markModified();
-        state = exportState with { Settings = settings };
-        RefreshScrubRange();
         rendering = true;
         mainPanel.IsEnabled = false;
         renderButton.IsEnabled = false;
@@ -845,6 +930,7 @@ internal sealed class AnimationStudioWindow : Window
                 _ => $"{result.PngPaths.Count} PNG frames saved in {directory}\n"
             };
             string gifOutput = result.GifPath == null ? string.Empty : $"GIF saved: {result.GifPath}\n";
+            progressBar.Value = result.FrameCount;
             statusText.Text = pngOutput + gifOutput + result.Details;
         }
         catch (OperationCanceledException)
@@ -878,6 +964,8 @@ internal sealed class AnimationStudioWindow : Window
     /// <summary>Updates the render progress bar.</summary>
     private void UpdateRenderProgress(int done, int total)
     {
+        if (!rendering)
+            return;
         progressBar.Maximum = total;
         progressBar.Value = done;
         statusText.Text = $"Rendering frame {done}/{total}…";

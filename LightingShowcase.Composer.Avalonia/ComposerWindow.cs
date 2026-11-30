@@ -1632,7 +1632,11 @@ private async Task OpenRenderSettingsAsync()
     private void OpenAnimationStudio()
     {
         dialogController.OpenStudioWindow(
-            () => pathText.Text = "Untitled composition (modified)",
+            () =>
+            {
+                pathText.Text = "Untitled composition (modified)";
+                UpdateHistoryButtons();
+            },
             () => _ = renderController.RequestRenderAsync(interactive: true),
             busy => SetBusy(busy, busy ? "Rendering movie…" : null),
             () => renderController.GetOptions(SelectedRenderer.Kind),

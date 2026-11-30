@@ -20,7 +20,7 @@ as a single PNG, a PNG sequence, an animated GIF, or a PNG sequence with a GIF.
   sync three ways: markers, manager list, and object tree clear or follow each
   other, and studio windows survive selection changes and undo (scrub poses
   reset on undo; everything closes only when the scene itself is replaced).
-- **Shots** each use one camera for N frames with a move: **Static** holds the
+- **Shots** each use one camera for a duration in seconds. **Static** holds the
   framing, **Orbit** sweeps a yaw arc in degrees around the shot target, and
   **Push** dollies toward the target (amount is the end radius as a fraction
   of the start radius, so 0.6 pushes to 60%). Moves ease in and out. Shots
@@ -31,7 +31,12 @@ as a single PNG, a PNG sequence, an animated GIF, or a PNG sequence with a GIF.
   and Apply expands it into tracks at the movie frame rate, replacing them.
   Outside the scripted range the nearest pose holds. Rotation interpolates
   in XYZ euler; keep arcs under 180 degrees.
-- **Export settings** (fps, backend, samples, bounces, exposure, and output
+- **Timeline FPS** controls preview playback and export sampling. Enter a value
+  from 1 to 50 and click **Apply FPS** to update the timeline. Shot boundaries
+  and playhead time are mapped to the new frame grid. Motion scripts are sampled
+  again at the new rate. For older tracks, the last key wins if two keys map to
+  the same frame. FPS changes can be undone.
+- **Export settings** (backend, samples, bounces, exposure, and output
   name) travel with the scene. Studio exports use the width and height from
   **Render → Settings** for the active viewport renderer. The Studio shows
   that resolution and saves it with the scene for headless timeline renders.
@@ -43,7 +48,7 @@ as a single PNG, a PNG sequence, an animated GIF, or a PNG sequence with a GIF.
 2. Author motion in **Render → Motion script…**: bind scene objects in the
    cast block, compose reusable moves from move/rotate/scale primitives,
    and Apply. Both samples drive this way.
-3. Build shots: name, camera, frames, move, amount.
+3. Build shots with a name, camera, duration in seconds, move, and amount.
 4. Scrub or **Play** to preview motion in the viewport. Scrubbing poses the
    live scene and restores it when the Studio closes (**Reset pose** restores
    immediately). Saving while scrubbed keeps the current poses as authored.
@@ -67,7 +72,7 @@ generated script plus a `.motion` sidecar in place.
 timeline exactly as stored; per-movie flags (`--fps`, `--width`, `--renderer`,
 `--frames`, `--camera-*`, `--view`, `--zoom`, `--variant`, …) are rejected so
 the file stays the single source of truth. Ambient, background, shadow, and
-light flags still apply. Movies are capped at 360 frames.
+light flags still apply. Movies are capped at 3,600 frames.
 
 ## Samples
 
