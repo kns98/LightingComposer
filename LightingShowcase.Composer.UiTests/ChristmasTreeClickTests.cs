@@ -1,5 +1,5 @@
 // Christmas tree drawn with simulated mouse clicks through the real Composer UI.
-// Mirrors docs/DRAW_CHRISTMAS_TREE.md step for step: Add-button clicks,
+// Mirrors docs/DRAW_CHRISTMAS_TREE.md step for step: _Add menu invocations,
 // Parameters fields, Inspector transform boxes, Material editor, Lighting
 // editor, then viewport screenshots. Menu leaf items are invoked via routed
 // Click events (popup placement belongs to Avalonia); everything else is a
@@ -31,7 +31,7 @@ public sealed class ChristmasTreeClickTests
     {
         if (root is T self && match(self))
             return self;
-        foreach (T control in root.GetVisualDescendants().OfType<T>())
+        foreach (T control in root.GetLogicalDescendants().OfType<T>())
         {
             if (match(control))
                 return control;
@@ -45,8 +45,11 @@ public sealed class ChristmasTreeClickTests
     private static Button FindButton(Control root, string content) =>
         Find<Button>(root, b => Equals(b.Content?.ToString(), content));
 
-    private static ComboBox PrimitivePicker(ComposerWindow window) =>
-        FindByName<ComboBox>(window, "PrimitivePicker");
+    private static MenuItem FindTopMenu(Control root, string header) => root.GetLogicalDescendants().OfType<Menu>().Single()
+        .Items.OfType<MenuItem>().Single(item => Equals(item.Header, header));
+
+    private static MenuItem FindMenuItem(MenuItem parent, string header) =>
+        parent.Items.OfType<MenuItem>().Single(item => Equals(item.Header, header));
 
     private static Point CenterOf(Control control, Visual relativeTo)
     {
@@ -70,6 +73,20 @@ public sealed class ChristmasTreeClickTests
     {
         Click(window, box);
         box.Text = text;
+    }
+
+    private static void SetParameter(Window dialog, string key, string value)
+    {
+        TextBox? box = dialog.GetLogicalDescendants().OfType<TextBox>().FirstOrDefault(b => b.Name == "Param_" + key);
+        if (box != null)
+        {
+            SetText(dialog, box, value);
+            return;
+        }
+        CheckBox check = FindByName<CheckBox>(dialog, "Param_" + key);
+        bool want = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
+        if ((check.IsChecked == true) != want)
+            Click(dialog, check);
     }
 
     private static void InvokeMenuItem(MenuItem item) =>
@@ -117,16 +134,6 @@ public sealed class ChristmasTreeClickTests
 
     private static void CloseDialog(Window dialog) => dialog.Close();
 
-    private static int PrimitiveIndex(ComboBox picker, string name)
-    {
-        for (int i = 0; i < picker.Items.Count; i++)
-        {
-            if (Equals(picker.Items[i]?.ToString(), name))
-                return i;
-        }
-        throw new InvalidOperationException("Primitive not offered: " + name);
-    }
-
     private async Task SetBaseColorAsync(ComposerWindow window, int id, string hex)
     {
         window.Session.SetSelectedObject(id);
@@ -159,18 +166,18 @@ public sealed class ChristmasTreeClickTests
 
     private static TextBox LabeledField(Window dialog, string label)
     {
-        TextBlock? text = dialog.GetVisualDescendants().OfType<TextBlock>()
+        TextBlock? text = dialog.GetLogicalDescendants().OfType<TextBlock>()
             .FirstOrDefault(t => t.Text == label)
             ?? throw new InvalidOperationException("Label not found: " + label);
         Control? parent = text.Parent as Control;
-        TextBox? box = parent?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()
+        TextBox? box = parent?.GetLogicalDescendants().OfType<TextBox>().FirstOrDefault()
             ?? throw new InvalidOperationException("Field not found for label: " + label);
         return box;
     }
 
     private static IReadOnlyList<TextBox> VectorRowAfter(Window dialog, string heading)
     {
-        TextBlock? text = dialog.GetVisualDescendants().OfType<TextBlock>()
+        TextBlock? text = dialog.GetLogicalDescendants().OfType<TextBlock>()
             .FirstOrDefault(t => t.Text == heading)
             ?? throw new InvalidOperationException("Heading not found: " + heading);
         Panel? panel = text.Parent as Panel
@@ -185,13 +192,13 @@ public sealed class ChristmasTreeClickTests
         ComposerWindow window, string addButton, Vec3 position, Vec3? direction,
         string colorHex, string intensity)
     {
-        MenuItem renderMenu = Find<MenuItem>(window, m => Equals(m.Header?.ToString(), "_Render"));
-        MenuItem? lightItem = renderMenu.GetLogicalDescendants().OfType<MenuItem>()
-            .FirstOrDefault(m => Equals(m.Header?.ToString(), "_Lighting…"))
-            ?? throw new InvalidOperationException("Lighting menu item not found");
+        MenuItem renderMenu = FindTopMenu(window, "_Render");
+        MenuItem lightItem = FindMenuItem(renderMenu, "_Lighting…");
         InvokeMenuItem(lightItem);
         Window dialog = await WaitForDialogAsync(window, "Lighting");
+        int countBefore = window.Session.LightCount;
         Click(dialog, FindButton(dialog, addButton));
+        await WaitForAsync(() => window.Session.LightCount == countBefore + 1, "add " + addButton);
         IReadOnlyList<TextBox> pos = VectorRowAfter(dialog, "Position (m)");
         SetText(dialog, pos[0], position.X.ToString("0.###"));
         SetText(dialog, pos[1], position.Y.ToString("0.###"));
@@ -319,15 +326,23 @@ public sealed class ChristmasTreeClickTests
     private async Task<int> AddClickedPrimitive(
         ComposerWindow window, string kind, IReadOnlyDictionary<string, string> parameters)
     {
-        ComboBox picker = FindByName<ComboBox>(window, "PrimitivePicker");
-        picker.SelectedIndex = PrimitiveIndex(picker, kind);
+        // Primitives are offered as _Add menu items; popup placement belongs
+        // to Avalonia, so menu leaves are invoked via routed Click events.
+        MenuItem addMenu = FindTopMenu(window, "_Add");
+        MenuItem item = FindMenuItem(addMenu, kind);
         int before = window.Session.ObjectCount;
-        Click(window, FindButton(window, "Add primitive"));
+        InvokeMenuItem(item);
         await WaitForAsync(() => window.Session.ObjectCount == before + 1, "insert " + kind);
         int id = window.Session.SelectedObjectId ?? throw new InvalidOperationException("Insert did not select: " + kind);
         Window dialog = await WaitForDialogAsync(window, "Parameters");
+        string firstKey = parameters.Keys.First();
+        await WaitForAsync(() =>
+        {
+            try { FindByName<TextBox>(dialog, "Param_" + firstKey); return true; }
+            catch (InvalidOperationException) { return false; }
+        }, "parameters content");
         foreach ((string key, string value) in parameters)
-            SetText(dialog, FindByName<TextBox>(dialog, "Param_" + key), value);
+            SetParameter(dialog, key, value);
         Click(dialog, FindButton(dialog, "Apply"));
         dialog.Close();
         await WaitForAsync(() => window.Dialogs.ActiveDialog() == null, "parameters close");

@@ -182,6 +182,82 @@ internal sealed class BakedTransformEditCommand : IComposerEditCommand
 }
 
 /// <summary>
+/// Undo record for a non-destructive transform of a motion-tracked object.
+/// Only the transform fields change, so rest triangles and pivots survive and
+/// undo restores the exact pre-edit pose.
+/// </summary>
+internal sealed class FieldsTransformEditCommand : IComposerEditCommand
+{
+    private readonly int groupId;
+    private readonly Vec3 beforePosition;
+    private readonly Vec3 beforeRotation;
+    private readonly Vec3 beforeScale;
+    private readonly Vec3 afterPosition;
+    private readonly Vec3 afterRotation;
+    private readonly Vec3 afterScale;
+    private readonly string beforeName;
+    private readonly string afterName;
+    private readonly bool beforeVisible;
+    private readonly bool afterVisible;
+
+    /// <summary>Initializes a new fields-only transform command for the given group, poses, and display state.</summary>
+    public FieldsTransformEditCommand(
+        int groupId,
+        Vec3 beforePosition,
+        Vec3 beforeRotation,
+        Vec3 beforeScale,
+        Vec3 afterPosition,
+        Vec3 afterRotation,
+        Vec3 afterScale,
+        string beforeName,
+        string afterName,
+        bool beforeVisible,
+        bool afterVisible)
+    {
+        this.groupId = groupId;
+        this.beforePosition = beforePosition;
+        this.beforeRotation = beforeRotation;
+        this.beforeScale = beforeScale;
+        this.afterPosition = afterPosition;
+        this.afterRotation = afterRotation;
+        this.afterScale = afterScale;
+        this.beforeName = beforeName;
+        this.afterName = afterName;
+        this.beforeVisible = beforeVisible;
+        this.afterVisible = afterVisible;
+    }
+
+    public string Description => "Transform object";
+    public int? UndoSelectionId => groupId;
+    public int? RedoSelectionId => groupId;
+
+    /// <summary>Restores the pre-edit fields, name, and visibility and rebuilds the scene.</summary>
+    public void Undo(Scene scene)
+    {
+        Apply(scene, beforePosition, beforeRotation, beforeScale, beforeName, beforeVisible);
+    }
+
+    /// <summary>Reapplies the edited fields, name, and visibility and rebuilds the scene.</summary>
+    public void Redo(Scene scene)
+    {
+        Apply(scene, afterPosition, afterRotation, afterScale, afterName, afterVisible);
+    }
+
+    /// <summary>Applies the given fields and display state without touching rest geometry or pivots.</summary>
+    private void Apply(Scene scene, Vec3 position, Vec3 rotation, Vec3 scale, string name, bool visible)
+    {
+        SceneObjectGroup group = scene.GroupById(groupId)
+            ?? throw new InvalidOperationException("The transformed scene node no longer exists.");
+        group.Position = position;
+        group.Rotation = rotation;
+        group.Scale = scale;
+        group.Name = name;
+        group.Visible = visible;
+        scene.RebuildWorldGeometry();
+    }
+}
+
+/// <summary>
 /// Undo/redo for a non-destructive transform of a parameterized primitive. Only
 /// the small parameter dictionary is retained; the shadow mesh is regenerated on
 /// undo/redo, keeping large grid/sphere edits much cheaper than triangle snapshots.

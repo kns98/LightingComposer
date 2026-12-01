@@ -915,11 +915,15 @@ private async Task OpenRenderSettingsAsync()
     {
         if (await navigationController.TryHandlePointerReleasedAsync(e))
             return;
+        if (lifetimeCancellation.IsCancellationRequested)
+            return;
 
         Point releasePoint = e.GetPosition(viewport);
         if (lightGizmoDrag != null)
         {
             await CommitLightGizmoDragAsync(releasePoint, e.KeyModifiers);
+            if (lifetimeCancellation.IsCancellationRequested)
+                return;
             e.Pointer.Capture(null);
             e.Handled = true;
             return;
@@ -928,6 +932,8 @@ private async Task OpenRenderSettingsAsync()
         if (cameraGizmoDrag != null)
         {
             await CommitCameraGizmoDragAsync(releasePoint, e.KeyModifiers);
+            if (lifetimeCancellation.IsCancellationRequested)
+                return;
             e.Pointer.Capture(null);
             e.Handled = true;
             return;
@@ -936,6 +942,8 @@ private async Task OpenRenderSettingsAsync()
         if (transformController.HasActiveDrag)
         {
             bool handledTransform = await transformController.CommitActiveDragAsync(releasePoint, e.KeyModifiers);
+            if (lifetimeCancellation.IsCancellationRequested)
+                return;
             e.Pointer.Capture(null);
             if (handledTransform)
             {
@@ -1015,6 +1023,8 @@ private async Task OpenRenderSettingsAsync()
                                 normalizedY,
                                 width,
                                 height));
+                            if (lifetimeCancellation.IsCancellationRequested)
+                                return;
                             if (hitId.HasValue)
                             {
                                 selectionController.SelectObject(hitId.Value, preserve);
@@ -1049,6 +1059,8 @@ private async Task OpenRenderSettingsAsync()
                             width,
                             height,
                             mode));
+                        if (lifetimeCancellation.IsCancellationRequested)
+                            return;
                         if (picked != null)
                         {
                             selectionController.ActiveObjectId = picked.GroupId;

@@ -456,9 +456,7 @@ internal sealed partial class ComposerSceneSession
                     : null;
             }
 
-            return selectedObjectId is int id
-                ? scene.GroupById(id)?.GetWorldBounds(includeHidden: true)
-                : null;
+            return TryGetSelectionOverlayForRender(out Aabb bounds, out _) ? bounds : null;
         }
         finally
         {

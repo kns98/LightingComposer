@@ -52,6 +52,9 @@ internal sealed record ComposerModelEvidence(
 internal sealed record ComposerTriangleInfo(int Index, string Label);
 internal sealed record ComposerFaceInfo(int FaceIndex, int PrimaryTriangleIndex, int TriangleCount, string Label);
 
+/// <summary>Captures one drag target with its drag-start transform for commit or cancel.</summary>
+internal sealed record PendingTransformEdit(int Id, Vec3 StartPosition, Vec3 StartRotation, Vec3 StartScale);
+
 internal sealed partial class ComposerSceneSession : IDisposable
 {
     private readonly SemaphoreSlim sceneGate = new(1, 1);
@@ -63,8 +66,8 @@ internal sealed partial class ComposerSceneSession : IDisposable
     private readonly HashSet<int> selectedObjectIds = new();
     private int? selectedTriangleGroupId;
     private int? selectedTriangleIndex;
-    private Aabb? selectedOverlayBounds;
-    private IReadOnlyList<Triangle> selectedOverlayTriangles = Array.Empty<Triangle>();
+    private Aabb? selectedOverlayParentBounds;
+    private IReadOnlyList<Triangle> selectedOverlayParentTriangles = Array.Empty<Triangle>();
     private const int MaximumCachedSelectionTriangles = 256;
 
     /// <summary>Creates a new session with an empty scene and default lights.</summary>
@@ -643,11 +646,10 @@ internal sealed partial class ComposerSceneSession : IDisposable
         sceneGate.Wait();
         try
         {
-            if (!TryUpdateObjectCore(id, name, visible, position, rotationRadians, scale, out IComposerEditCommand? command) ||
-                command == null)
-            {
+            if (!TryUpdateObjectCore(id, name, visible, position, rotationRadians, scale, out IComposerEditCommand? command))
                 return false;
-            }
+            if (command == null)
+                return true;
 
             editHistory.PushApplied(command);
             ScenePath = null;
@@ -729,6 +731,47 @@ internal sealed partial class ComposerSceneSession : IDisposable
         string beforeName = selectedGroup.Name;
         bool beforeVisible = selectedGroup.Visible;
         string afterName = string.IsNullOrWhiteSpace(name) ? beforeName : name.Trim();
+        Vec3 beforePosition = selectedGroup.Position;
+        Vec3 beforeRotation = selectedGroup.Rotation;
+        Vec3 beforeScale = selectedGroup.Scale;
+
+        if (afterName == beforeName &&
+            visible == beforeVisible &&
+            NearlyEqualWithin(position, beforePosition, InspectorTextTolerance) &&
+            NearlyEqualWithin(rotationRadians, beforeRotation, InspectorTextTolerance) &&
+            NearlyEqualWithin(scale, beforeScale, InspectorTextTolerance))
+        {
+            // Every value already matches, including inspector text that was
+            // only rounded for display. Report success with no undo step.
+            return true;
+        }
+
+        if (scene.MotionTracks.Any(track => track.ObjectId == selectedGroup.Id))
+        {
+            // Tracked objects keep their rest geometry: baking here would fuse
+            // the current pose into it. Only the fields are stored instead.
+            selectedGroup.Position = position;
+            selectedGroup.Rotation = rotationRadians;
+            selectedGroup.Scale = scale;
+            selectedGroup.Name = afterName;
+            selectedGroup.Visible = visible;
+            scene.RebuildWorldGeometry();
+            RebuildSelectionOverlayCache();
+
+            command = new FieldsTransformEditCommand(
+                selectedGroup.Id,
+                beforePosition,
+                beforeRotation,
+                beforeScale,
+                position,
+                rotationRadians,
+                scale,
+                beforeName,
+                afterName,
+                beforeVisible,
+                visible);
+            return true;
+        }
 
         if (selectedGroup.HasParametricPrimitive && selectedGroup.Children.Count == 0)
         {
@@ -897,23 +940,31 @@ internal sealed partial class ComposerSceneSession : IDisposable
         }
     }
 
-    /// <summary>Resets the pending gizmo transform on every given object. Returns how many were reset.</summary>
-    public int CancelPendingTransforms(IEnumerable<int> ids)
+    /// <summary>Restores the drag-start transform on every given object. Returns how many were restored.</summary>
+    public int CancelPendingTransforms(IEnumerable<PendingTransformEdit> edits)
     {
-        ArgumentNullException.ThrowIfNull(ids);
+        ArgumentNullException.ThrowIfNull(edits);
         sceneGate.Wait();
         try
         {
             int reset = 0;
-            foreach (int id in ids.Distinct())
+            HashSet<int> seen = new();
+            foreach (PendingTransformEdit edit in edits)
             {
-                SceneObjectGroup? target = scene.GroupById(id);
+                if (!seen.Add(edit.Id))
+                    continue;
+                SceneObjectGroup? target = scene.GroupById(edit.Id);
                 if (target == null)
                     continue;
-                target.Position = Vec3.Zero;
-                target.Rotation = Vec3.Zero;
-                target.Scale = new Vec3(1, 1, 1);
+                target.Position = edit.StartPosition;
+                target.Rotation = edit.StartRotation;
+                target.Scale = edit.StartScale;
                 reset++;
+            }
+            if (reset > 0)
+            {
+                scene.RebuildWorldGeometry();
+                RebuildSelectionOverlayCache();
             }
             return reset;
         }
@@ -964,6 +1015,56 @@ internal sealed partial class ComposerSceneSession : IDisposable
             {
                 if (TryCommitPendingTransformCore(id, out IComposerEditCommand? command) == CommitOutcome.Committed &&
                     command != null)
+                {
+                    commands.Add(command);
+                    applied.Add(id);
+                }
+            }
+            if (commands.Count == 0)
+                return 0;
+
+            editHistory.PushApplied(SingleOrBatch(
+                $"Transform {applied.Count} objects",
+                commands,
+                applied[0]));
+            ScenePath = null;
+            RefreshRendererCachesAfterGeometryBake(CancellationToken.None);
+            return applied.Count;
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Commits the current gizmo preview on every topmost drag target and
+    /// records one undo step. Motion-tracked objects keep their rest geometry:
+    /// only their transform fields are stored. Targets unchanged since their
+    /// drag start are skipped. Returns how many objects were committed.
+    /// </summary>
+    public int CommitPendingTransforms(IEnumerable<PendingTransformEdit> edits)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+        PendingTransformEdit[] items = edits.ToArray();
+        sceneGate.Wait();
+        try
+        {
+            IReadOnlyList<int> topmost = TopmostSelectionCore(items.Select(edit => edit.Id));
+            Dictionary<int, PendingTransformEdit> byId = new();
+            foreach (PendingTransformEdit edit in items)
+                byId.TryAdd(edit.Id, edit);
+            List<IComposerEditCommand> commands = new(topmost.Count);
+            List<int> applied = new(topmost.Count);
+            foreach (int id in topmost)
+            {
+                CommitOutcome outcome;
+                IComposerEditCommand? command;
+                if (scene.MotionTracks.Any(track => track.ObjectId == id))
+                    outcome = TryCommitFieldsOnlyCore(byId[id], out command);
+                else
+                    outcome = TryCommitPendingTransformCore(id, out command);
+                if (outcome == CommitOutcome.Committed && command != null)
                 {
                     commands.Add(command);
                     applied.Add(id);
@@ -1049,6 +1150,45 @@ internal sealed partial class ComposerSceneSession : IDisposable
             target.Id,
             beforeGeometry,
             fixedPivot,
+            position,
+            rotation,
+            scale,
+            target.Name,
+            target.Name,
+            target.Visible,
+            target.Visible);
+        return CommitOutcome.Committed;
+    }
+
+    /// <summary>
+    /// Commits one drag preview on a motion-tracked object without touching
+    /// undo history. Rest triangles, pivots, and parameters are preserved; only
+    /// the transform fields are stored, matching studio posing. The caller must
+    /// hold the scene lock and push the returned command when the outcome is
+    /// committed.
+    /// </summary>
+    private CommitOutcome TryCommitFieldsOnlyCore(PendingTransformEdit edit, out IComposerEditCommand? command)
+    {
+        command = null;
+        SceneObjectGroup? target = scene.GroupById(edit.Id);
+        if (target == null)
+            return CommitOutcome.Missing;
+
+        Vec3 position = target.Position;
+        Vec3 rotation = target.Rotation;
+        Vec3 scale = target.Scale;
+        if (NearlyEqualWithin(position, edit.StartPosition, DragCommitTolerance) &&
+            NearlyEqualWithin(rotation, edit.StartRotation, DragCommitTolerance) &&
+            NearlyEqualWithin(scale, edit.StartScale, DragCommitTolerance))
+            return CommitOutcome.Identity;
+
+        scene.RebuildWorldGeometry();
+        RebuildSelectionOverlayCache();
+        command = new FieldsTransformEditCommand(
+            target.Id,
+            edit.StartPosition,
+            edit.StartRotation,
+            edit.StartScale,
             position,
             rotation,
             scale,
@@ -1838,19 +1978,19 @@ private static RenderImage RenderVulkanCompute(
             SceneObjectGroup? group = scene.GroupById(id);
             if (group == null)
                 continue;
-            Aabb bounds = group.GetWorldBounds(includeHidden: true);
-            if (!IsIdentityTransform(group.Position, group.Rotation, group.Scale))
-                bounds = TransformBounds(bounds, group);
+            // GetWorldBounds stops at the group itself; compose the ancestors
+            // so the box lands in world space for nested posed parts.
+            Aabb bounds = TransformMemberBoundsToWorld(group, group.GetWorldBounds(includeHidden: true));
             ComposerOverlayRenderer.DrawSelectionBounds(image, camera, bounds);
         }
     }
 
-    /// <summary>Gets the selection bounds and triangles for rendering, applying any pending gizmo transform.</summary>
+    /// <summary>Gets the selection bounds and triangles for rendering, composing the live world chain over the parent-space cache.</summary>
     private bool TryGetSelectionOverlayForRender(
         out Aabb bounds,
         out IReadOnlyList<Triangle> triangles)
     {
-        if (selectedOverlayBounds is not Aabb baseBounds)
+        if (selectedOverlayParentBounds is not Aabb baseBounds)
         {
             bounds = default;
             triangles = Array.Empty<Triangle>();
@@ -1858,24 +1998,37 @@ private static RenderImage RenderVulkanCompute(
         }
 
         if (selectedObjectId is not int selectedId ||
-            scene.GroupById(selectedId) is not SceneObjectGroup target ||
-            IsIdentityTransform(target.Position, target.Rotation, target.Scale))
+            scene.GroupById(selectedId) is not SceneObjectGroup target)
         {
-            bounds = baseBounds;
-            triangles = selectedOverlayTriangles;
-            return true;
+            bounds = default;
+            triangles = Array.Empty<Triangle>();
+            return false;
         }
 
-        bounds = TransformBounds(baseBounds, target);
-        Triangle[] transformed = new Triangle[selectedOverlayTriangles.Count];
+        bounds = TransformParentBoundsToWorld(baseBounds, target);
+        Triangle[] transformed = new Triangle[selectedOverlayParentTriangles.Count];
         for (int i = 0; i < transformed.Length; i++)
-            transformed[i] = TransformPreviewTriangle(selectedOverlayTriangles[i], target);
+            transformed[i] = TransformParentTriangleToWorld(selectedOverlayParentTriangles[i], target);
         triangles = transformed;
         return true;
     }
 
-    /// <summary>Transforms the given bounds by the target object transform.</summary>
-    private static Aabb TransformBounds(Aabb source, SceneObjectGroup target)
+    /// <summary>Returns the rendered selection overlay bounds for tests, or null when no selection overlay applies.</summary>
+    internal Aabb? GetSelectionOverlayBoundsForTests()
+    {
+        sceneGate.Wait();
+        try
+        {
+            return TryGetSelectionOverlayForRender(out Aabb bounds, out _) ? bounds : null;
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>Transforms parent-space selection bounds to world space through the live ancestor chain.</summary>
+    private static Aabb TransformParentBoundsToWorld(Aabb source, SceneObjectGroup target)
     {
         Vec3[] corners =
         [
@@ -1889,31 +2042,60 @@ private static RenderImage RenderVulkanCompute(
             new(source.Min.X, source.Max.Y, source.Max.Z)
         ];
 
-        Vec3 first = target.TransformPoint(corners[0]);
+        Vec3 first = target.TransformPointToWorld(corners[0]);
         Vec3 min = first;
         Vec3 max = first;
         for (int i = 1; i < corners.Length; i++)
         {
-            Vec3 point = target.TransformPoint(corners[i]);
+            Vec3 point = target.TransformPointToWorld(corners[i]);
             min = new Vec3(Math.Min(min.X, point.X), Math.Min(min.Y, point.Y), Math.Min(min.Z, point.Z));
             max = new Vec3(Math.Max(max.X, point.X), Math.Max(max.Y, point.Y), Math.Max(max.Z, point.Z));
         }
         return new Aabb(min, max);
     }
 
-    /// <summary>Transforms one overlay triangle by the target object transform.</summary>
-    private static Triangle TransformPreviewTriangle(Triangle triangle, SceneObjectGroup target) => new(
-        target.TransformPoint(triangle.A),
-        target.TransformPoint(triangle.B),
-        target.TransformPoint(triangle.C),
+    /// <summary>Transforms one parent-space overlay triangle to world space through the live ancestor chain.</summary>
+    private static Triangle TransformParentTriangleToWorld(Triangle triangle, SceneObjectGroup target) => new(
+        target.TransformPointToWorld(triangle.A),
+        target.TransformPointToWorld(triangle.B),
+        target.TransformPointToWorld(triangle.C),
         triangle.UvA,
         triangle.UvB,
         triangle.UvC,
-        target.TransformNormal(triangle.NormalA),
-        target.TransformNormal(triangle.NormalB),
-        target.TransformNormal(triangle.NormalC),
+        target.TransformDirectionToWorld(triangle.NormalA),
+        target.TransformDirectionToWorld(triangle.NormalB),
+        target.TransformDirectionToWorld(triangle.NormalC),
         triangle.Material,
         triangle.GroupId);
+
+    /// <summary>Transforms member bounds, which already include the member transform, through the live ancestor chain.</summary>
+    private static Aabb TransformMemberBoundsToWorld(SceneObjectGroup group, Aabb bounds)
+    {
+        if (group.Parent is not SceneObjectGroup parent)
+            return bounds;
+        Vec3[] corners =
+        [
+            new(bounds.Min.X, bounds.Min.Y, bounds.Min.Z),
+            new(bounds.Max.X, bounds.Min.Y, bounds.Min.Z),
+            new(bounds.Max.X, bounds.Max.Y, bounds.Min.Z),
+            new(bounds.Min.X, bounds.Max.Y, bounds.Min.Z),
+            new(bounds.Min.X, bounds.Min.Y, bounds.Max.Z),
+            new(bounds.Max.X, bounds.Min.Y, bounds.Max.Z),
+            new(bounds.Max.X, bounds.Max.Y, bounds.Max.Z),
+            new(bounds.Min.X, bounds.Max.Y, bounds.Max.Z)
+        ];
+
+        Vec3 first = TransformPointToWorld(parent, corners[0]);
+        Vec3 min = first;
+        Vec3 max = first;
+        for (int i = 1; i < corners.Length; i++)
+        {
+            Vec3 point = TransformPointToWorld(parent, corners[i]);
+            min = new Vec3(Math.Min(min.X, point.X), Math.Min(min.Y, point.Y), Math.Min(min.Z, point.Z));
+            max = new Vec3(Math.Max(max.X, point.X), Math.Max(max.Y, point.Y), Math.Max(max.Z, point.Z));
+        }
+        return new Aabb(min, max);
+    }
 
     /// <summary>Releases the session caches, scene state, and synchronization gate.</summary>
     public void Dispose()
@@ -1961,18 +2143,18 @@ private static RenderImage RenderVulkanCompute(
         meshMovePreviewWorld = Vec3.Zero;
         meshMoveAxisLock = ComposerGizmoAxis.None;
         selectionMode = ComposerSelectionMode.Object;
-        selectedOverlayBounds = null;
-        selectedOverlayTriangles = Array.Empty<Triangle>();
+        selectedOverlayParentBounds = null;
+        selectedOverlayParentTriangles = Array.Empty<Triangle>();
         meshTopologyByGroup.Clear();
     }
 
-    /// <summary>Rebuilds the cached selection bounds and reservoir-sampled overlay triangles.</summary>
+    /// <summary>Rebuilds the cached parent-space selection bounds and reservoir-sampled overlay triangles.</summary>
     private void RebuildSelectionOverlayCache()
     {
         if (selectedObjectId is not int selectedId || scene.GroupById(selectedId) is not SceneObjectGroup group)
         {
-            selectedOverlayBounds = null;
-            selectedOverlayTriangles = Array.Empty<Triangle>();
+            selectedOverlayParentBounds = null;
+            selectedOverlayParentTriangles = Array.Empty<Triangle>();
             return;
         }
 
@@ -1980,9 +2162,15 @@ private static RenderImage RenderVulkanCompute(
             selectedTriangleIndex is int triangleIndex &&
             triangleIndex >= 0 && triangleIndex < group.LocalTriangles.Count)
         {
-            Triangle worldTriangle = TransformTriangleToWorld(group, group.LocalTriangles[triangleIndex]);
-            selectedOverlayTriangles = new[] { worldTriangle };
-            selectedOverlayBounds = BoundsOf(worldTriangle);
+            Triangle local = group.LocalTriangles[triangleIndex];
+            Triangle parentTriangle = new(
+                local.A, local.B, local.C,
+                local.UvA, local.UvB, local.UvC,
+                local.NormalA, local.NormalB, local.NormalC,
+                group.PreviewColorOverride ?? group.ColorOverride ?? local.Material,
+                group.Id);
+            selectedOverlayParentTriangles = new[] { parentTriangle };
+            selectedOverlayParentBounds = BoundsOf(parentTriangle);
             return;
         }
 
@@ -1993,7 +2181,7 @@ private static RenderImage RenderVulkanCompute(
         Vec3 max = Vec3.Zero;
         int seen = 0;
 
-        foreach (Triangle triangle in group.BuildWorldTriangles(includeHidden: true))
+        foreach (Triangle triangle in BuildTargetSpaceTriangles(group))
         {
             ExpandBounds(triangle.A);
             ExpandBounds(triangle.B);
@@ -2012,8 +2200,8 @@ private static RenderImage RenderVulkanCompute(
             }
         }
 
-        selectedOverlayBounds = hasBounds ? new Aabb(min, max) : null;
-        selectedOverlayTriangles = reservoir;
+        selectedOverlayParentBounds = hasBounds ? new Aabb(min, max) : null;
+        selectedOverlayParentTriangles = reservoir;
         return;
 
         /// <summary>Expands the running selection bounds to include the given point.</summary>
@@ -2029,6 +2217,40 @@ private static RenderImage RenderVulkanCompute(
 
             min = new Vec3(Math.Min(min.X, point.X), Math.Min(min.Y, point.Y), Math.Min(min.Z, point.Z));
             max = new Vec3(Math.Max(max.X, point.X), Math.Max(max.Y, point.Y), Math.Max(max.Z, point.Z));
+        }
+    }
+
+    /// <summary>Builds subtree triangles in the target frame: descendant chains are composed, while the target's own transform and its ancestors are left for live render composition.</summary>
+    private static IEnumerable<Triangle> BuildTargetSpaceTriangles(SceneObjectGroup target)
+    {
+        foreach (Triangle tri in target.LocalTriangles)
+        {
+            yield return new Triangle(
+                tri.A, tri.B, tri.C,
+                tri.UvA, tri.UvB, tri.UvC,
+                tri.NormalA, tri.NormalB, tri.NormalC,
+                target.PreviewColorOverride ?? target.ColorOverride ?? tri.Material,
+                target.Id);
+        }
+
+        foreach (SceneObjectGroup child in target.Children)
+        {
+            foreach (Triangle childTri in BuildTargetSpaceTriangles(child))
+            {
+                Material material = target.PreviewColorOverride ?? target.ColorOverride ?? childTri.Material;
+                yield return new Triangle(
+                    child.TransformPoint(childTri.A),
+                    child.TransformPoint(childTri.B),
+                    child.TransformPoint(childTri.C),
+                    childTri.UvA,
+                    childTri.UvB,
+                    childTri.UvC,
+                    child.TransformNormal(childTri.NormalA),
+                    child.TransformNormal(childTri.NormalB),
+                    child.TransformNormal(childTri.NormalC),
+                    material,
+                    childTri.GroupId >= 0 ? childTri.GroupId : target.Id);
+            }
         }
     }
 
@@ -2190,6 +2412,32 @@ private static RenderImage RenderVulkanCompute(
         Math.Abs(scale.X - 1.0) <= 1e-12 &&
         Math.Abs(scale.Y - 1.0) <= 1e-12 &&
         Math.Abs(scale.Z - 1.0) <= 1e-12;
+
+    /// <summary>Tolerance for inspector round-trips: values display with six decimals, so re-applying shown text drifts by at most half a unit there.</summary>
+    internal const double InspectorTextTolerance = 1e-6;
+
+    /// <summary>Tolerance for drag commit comparisons, matching the identity policy above.</summary>
+    private const double DragCommitTolerance = 1e-12;
+
+    /// <summary>Returns true when every component of both vectors matches within the given tolerance.</summary>
+    internal static bool NearlyEqualWithin(Vec3 left, Vec3 right, double tolerance) =>
+        Math.Abs(left.X - right.X) <= tolerance &&
+        Math.Abs(left.Y - right.Y) <= tolerance &&
+        Math.Abs(left.Z - right.Z) <= tolerance;
+
+    /// <summary>Returns true when the given object has a motion track, without creating one.</summary>
+    public bool HasMotionTrack(int objectId)
+    {
+        sceneGate.Wait();
+        try
+        {
+            return scene.MotionTracks.Any(track => track.ObjectId == objectId);
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
 
     /// <summary>Throws when the given vector contains a non-finite component.</summary>
     private static void ValidateFinite(Vec3 value, string name)

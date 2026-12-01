@@ -109,8 +109,8 @@ internal sealed partial class ComposerSceneSession
                 meshMovePreviewLocal = Vec3.Zero;
                 meshMovePreviewWorld = Vec3.Zero;
                 selectionMode = ComposerSelectionMode.Object;
-                selectedOverlayBounds = null;
-                selectedOverlayTriangles = Array.Empty<Triangle>();
+                selectedOverlayParentBounds = null;
+                selectedOverlayParentTriangles = Array.Empty<Triangle>();
             }
 
             return changed;

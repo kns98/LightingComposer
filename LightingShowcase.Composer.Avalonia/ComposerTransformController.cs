@@ -228,27 +228,55 @@ internal sealed class ComposerTransformController
                 visibleBox.IsChecked ?? true,
                 request);
 
+            ComposerObjectState? preselectedState = session.GetObjectState(id);
+            if (preselectedState != null && InspectorValuesMatch(preselectedState, workItem))
+            {
+                statusText.Text = "Inspector values already match the selected object; no changes applied.";
+                return;
+            }
+
             ComposerModelEvidence? beforeEvidence = session.GetModelEvidence(id);
             await renderer.StopCurrentRenderAsync();
-            setBusy(true, "Baking transform into the selected geometry…");
+            setBusy(true, session.HasMotionTrack(id) ? "Applying transform…" : "Baking transform into the selected geometry…");
             bool updated = await Task.Run(() => workItem.Apply(session), lifetimeToken);
             if (!updated)
                 throw new InvalidOperationException("The selected scene node no longer exists.");
 
-            pathText.Text = "Untitled composition (modified)";
             ComposerObjectState? appliedState = session.GetObjectState(id);
             ComposerModelEvidence? afterEvidence = session.GetModelEvidence(id);
             if (appliedState == null || afterEvidence == null)
                 throw new InvalidOperationException("The transformed scene node could not be verified.");
 
-            if (!NearlyEqual(appliedState.Position, Vec3.Zero) ||
-                !NearlyEqual(appliedState.Rotation, Vec3.Zero) ||
-                !NearlyEqual(appliedState.Scale, new Vec3(1, 1, 1)))
-            {
-                throw new InvalidOperationException("The transform was not fully baked into geometry.");
-            }
             if (beforeEvidence != null && afterEvidence.SceneRevision <= beforeEvidence.SceneRevision)
+            {
+                // A concurrent apply may have committed the same values first,
+                // leaving the session with nothing to do. Only a genuine
+                // mismatch still indicates a missed revision bump.
+                if (InspectorValuesMatch(appliedState, workItem))
+                {
+                    statusText.Text = "Inspector values already match the selected object; no changes applied.";
+                    return;
+                }
                 throw new InvalidOperationException("The scene revision did not advance after the transform.");
+            }
+            pathText.Text = "Untitled composition (modified)";
+
+            bool tracked = session.HasMotionTrack(id);
+            if (!tracked)
+            {
+                if (!NearlyEqual(appliedState.Position, Vec3.Zero) ||
+                    !NearlyEqual(appliedState.Rotation, Vec3.Zero) ||
+                    !NearlyEqual(appliedState.Scale, new Vec3(1, 1, 1)))
+                {
+                    throw new InvalidOperationException("The transform was not fully baked into geometry.");
+                }
+            }
+            else if (!NearlyEqual(appliedState.Position, request.Position) ||
+                !NearlyEqual(appliedState.Rotation, request.RotationRadians) ||
+                !NearlyEqual(appliedState.Scale, request.Scale))
+            {
+                throw new InvalidOperationException("The transform was not stored on the motion-tracked object.");
+            }
 
             bool nonIdentity = IsNonIdentityRequest(request);
             if (nonIdentity && beforeEvidence != null && beforeEvidence.WorldGeometryHash == afterEvidence.WorldGeometryHash)
@@ -261,7 +289,9 @@ internal sealed class ComposerTransformController
             bool retainedParameters = session.CanEditPrimitiveParameters(id);
             statusText.Text = retainedParameters
                 ? $"Applied transform to {appliedState.Name}; procedural parameters were preserved. Scene revision {afterEvidence.SceneRevision}. {session.LastGeometryRefreshDetails}"
-                : $"Baked transform into {appliedState.Name}; scene revision {afterEvidence.SceneRevision}. {session.LastGeometryRefreshDetails}";
+                : tracked
+                    ? $"Applied transform to {appliedState.Name}; rest pose preserved. Scene revision {afterEvidence.SceneRevision}. {session.LastGeometryRefreshDetails}"
+                    : $"Baked transform into {appliedState.Name}; scene revision {afterEvidence.SceneRevision}. {session.LastGeometryRefreshDetails}";
             await renderer.RequestRenderAsync(interactive: false);
         }
         catch (Exception ex)
@@ -292,6 +322,7 @@ internal sealed class ComposerTransformController
             IReadOnlyList<int> topmost = session.GetTopmostSelection(ids);
             if (topmost.Count == 0)
                 throw new InvalidOperationException("The selected scene nodes no longer exist.");
+            bool anyTracked = topmost.Any(session.HasMotionTrack);
 
             Dictionary<int, ComposerModelEvidence> beforeEvidence = topmost
                 .Select(id => session.GetModelEvidence(id))
@@ -301,12 +332,17 @@ internal sealed class ComposerTransformController
                 ? activeBefore.SceneRevision
                 : beforeEvidence.Values.First().SceneRevision;
             await renderer.StopCurrentRenderAsync();
-            setBusy(true, $"Baking transform into {topmost.Count} objects…");
+            setBusy(true, anyTracked ? $"Applying transform to {topmost.Count} objects…" : $"Baking transform into {topmost.Count} objects…");
             int updated = await Task.Run(
                 () => session.UpdateObjects(ids, visible, request.Position, request.RotationRadians, request.Scale),
                 lifetimeToken);
             if (updated == 0)
-                throw new InvalidOperationException("The selected scene nodes no longer exist.");
+            {
+                // Every target still exists (checked above), so each apply was
+                // a no-op: the inspector values already match the selection.
+                statusText.Text = "Inspector values already match the selection; no changes applied.";
+                return;
+            }
 
             pathText.Text = "Untitled composition (modified)";
             bool geometryChanged = false;
@@ -315,11 +351,20 @@ internal sealed class ComposerTransformController
                 ComposerObjectState? appliedState = session.GetObjectState(id);
                 if (appliedState == null)
                     continue;
-                if (!NearlyEqual(appliedState.Position, Vec3.Zero) ||
-                    !NearlyEqual(appliedState.Rotation, Vec3.Zero) ||
-                    !NearlyEqual(appliedState.Scale, new Vec3(1, 1, 1)))
+                if (!session.HasMotionTrack(id))
                 {
-                    throw new InvalidOperationException("The transform was not fully baked into geometry.");
+                    if (!NearlyEqual(appliedState.Position, Vec3.Zero) ||
+                        !NearlyEqual(appliedState.Rotation, Vec3.Zero) ||
+                        !NearlyEqual(appliedState.Scale, new Vec3(1, 1, 1)))
+                    {
+                        throw new InvalidOperationException("The transform was not fully baked into geometry.");
+                    }
+                }
+                else if (!NearlyEqual(appliedState.Position, request.Position) ||
+                    !NearlyEqual(appliedState.Rotation, request.RotationRadians) ||
+                    !NearlyEqual(appliedState.Scale, request.Scale))
+                {
+                    throw new InvalidOperationException("The transform was not stored on the motion-tracked object.");
                 }
                 if (beforeEvidence.TryGetValue(id, out ComposerModelEvidence? before) &&
                     session.GetModelEvidence(id) is ComposerModelEvidence after &&
@@ -343,7 +388,9 @@ internal sealed class ComposerTransformController
             string countSuffix = updated < topmost.Count ? $"{updated} of {topmost.Count} objects" : $"{updated} objects";
             statusText.Text = retainedParameters
                 ? $"Applied transform to {countSuffix}; procedural parameters were preserved. {session.LastGeometryRefreshDetails}"
-                : $"Baked transform into {countSuffix}. {session.LastGeometryRefreshDetails}";
+                : anyTracked
+                    ? $"Applied transform to {countSuffix}; motion-tracked parts kept their rest pose. {session.LastGeometryRefreshDetails}"
+                    : $"Baked transform into {countSuffix}. {session.LastGeometryRefreshDetails}";
             await renderer.RequestRenderAsync(interactive: false);
         }
         catch (Exception ex)
@@ -354,6 +401,18 @@ internal sealed class ComposerTransformController
         {
             setBusy(false, null);
         }
+    }
+
+    /// <summary>Returns true when the inspector work item matches the current object state, allowing display rounding.</summary>
+    private static bool InspectorValuesMatch(ComposerObjectState state, ComposerTransformWorkItem workItem)
+    {
+        if (!string.IsNullOrWhiteSpace(workItem.Name) && workItem.Name.Trim() != state.Name)
+            return false;
+        if (workItem.Visible != state.Visible)
+            return false;
+        return ComposerSceneSession.NearlyEqualWithin(workItem.Transform.Position, state.Position, ComposerSceneSession.InspectorTextTolerance) &&
+            ComposerSceneSession.NearlyEqualWithin(workItem.Transform.RotationRadians, state.Rotation, ComposerSceneSession.InspectorTextTolerance) &&
+            ComposerSceneSession.NearlyEqualWithin(workItem.Transform.Scale, state.Scale, ComposerSceneSession.InspectorTextTolerance);
     }
 
     /// <summary>Returns true when the transform request changes position, rotation, or scale.</summary>
@@ -563,6 +622,16 @@ internal sealed class ComposerTransformController
             }
         }
 
+        if (!current.MeshComponent &&
+            NearlyEqual(updatedPosition, current.StartPosition) &&
+            NearlyEqual(updatedRotation, current.StartRotation) &&
+            NearlyEqual(updatedScale, current.StartScale))
+        {
+            // No movement yet: leave the session untouched so a press without
+            // a drag cannot dirty the scene or commit anything on release.
+            return;
+        }
+
         bool updated;
         if (current.MeshComponent)
         {
@@ -655,13 +724,19 @@ internal sealed class ComposerTransformController
         ComposerGizmoMode committedMode = current.Mode;
         bool meshComponent = current.MeshComponent;
         bool touched = current.Touched;
+        PendingTransformEdit[] pendingEdits = current.Targets
+            .Select(target => new PendingTransformEdit(target.Id, target.StartPosition, target.StartRotation, target.StartScale))
+            .ToArray();
         drag = null;
+
+        if (!meshComponent && !touched)
+            return true;
 
         await renderer.StopCurrentRenderAsync();
         int committedCount = await Task.Run(
             () => meshComponent
                 ? (session.CommitMeshElementMove(commitId) ? 1 : 0)
-                : session.CommitPendingTransforms(targetIds),
+                : session.CommitPendingTransforms(pendingEdits),
             lifetimeToken);
         if (committedCount == 0 && (meshComponent || touched))
         {
@@ -677,6 +752,7 @@ internal sealed class ComposerTransformController
             ClearTransformTextBoxes();
         }
         bool retainedParameters = !meshComponent && targetIds.All(session.CanEditPrimitiveParameters);
+        bool trackedTargets = !meshComponent && targetIds.Any(session.HasMotionTrack);
         if (retainedParameters)
             dialogs.RebasePrimitiveAfterExternalTransform(commitId);
 
@@ -688,10 +764,14 @@ internal sealed class ComposerTransformController
             : targetIds.Length > 1
                 ? retainedParameters
                     ? $"Applied {committedMode.ToString().ToLowerInvariant()} transform to {committedCount} objects; procedural parameters were preserved. {session.LastGeometryRefreshDetails}"
-                    : $"Baked {committedMode.ToString().ToLowerInvariant()} transform into {committedCount} objects. {session.LastGeometryRefreshDetails}"
+                    : trackedTargets
+                        ? $"Applied {committedMode.ToString().ToLowerInvariant()} transform to {committedCount} motion-tracked objects; rest pose preserved. {session.LastGeometryRefreshDetails}"
+                        : $"Baked {committedMode.ToString().ToLowerInvariant()} transform into {committedCount} objects. {session.LastGeometryRefreshDetails}"
                 : retainedParameters
                     ? $"Applied {committedMode.ToString().ToLowerInvariant()} transform; procedural parameters were preserved. {session.LastGeometryRefreshDetails}"
-                    : $"Baked {committedMode.ToString().ToLowerInvariant()} transform into mesh geometry. {session.LastGeometryRefreshDetails}";
+                    : trackedTargets
+                        ? $"Applied {committedMode.ToString().ToLowerInvariant()} transform; rest pose preserved. {session.LastGeometryRefreshDetails}"
+                        : $"Baked {committedMode.ToString().ToLowerInvariant()} transform into mesh geometry. {session.LastGeometryRefreshDetails}";
         await renderer.RequestRenderAsync(interactive: false);
         return true;
     }
@@ -707,7 +787,8 @@ internal sealed class ComposerTransformController
             session.CancelMeshElementMovePreview(current.SelectedId);
         else
         {
-            session.CancelPendingTransforms(current.Targets.Select(target => target.Id));
+            session.CancelPendingTransforms(current.Targets.Select(target => new PendingTransformEdit(
+                target.Id, target.StartPosition, target.StartRotation, target.StartScale)));
             selection.LoadInspectorFromSelection();
         }
         drag = null;

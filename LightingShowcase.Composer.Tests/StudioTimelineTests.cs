@@ -248,6 +248,34 @@ public sealed class StudioTimelineTests
         Assert.Throws<ArgumentException>(() => new MovieSettings { OutputName = "a\0b" }.Validate());
     }
 
+    [Theory]
+    [InlineData("FootBall", "FootBall.lscene", new[] { "Home 04 | Passer", "Home 09 | Striker", "Away 01 | Goalkeeper" })]
+    [InlineData("Exercise", "Exercise.lscene", new[] { "Athlete" })]
+    public void FilmRestPoseIsHealthy(string folder, string file, string[] rigs)
+    {
+        // Rest health: limb segments must carry placement in their transforms
+        // (unit geometry near the local origin), never baked into triangles.
+        // A baked rest breaks FK expansion and detaches the rig.
+        Scene scene = new();
+        BinarySceneFile.LoadIntoScene(scene, FindRepoFile("models", folder, file));
+        foreach (string rig in rigs)
+        {
+            SceneObjectGroup root = scene.ObjectGroups.SelectMany(static g => g.SelfAndDescendants()).Single(g => g.Name == rig);
+            foreach (SceneObjectGroup segment in root.Children)
+            {
+                Vec3 center = Vec3.Zero;
+                int count = 0;
+                foreach (Triangle tri in segment.LocalTriangles)
+                {
+                    center += tri.A + tri.B + tri.C;
+                    count += 3;
+                }
+                center /= Math.Max(1, count);
+                Assert.True(center.Length() < 0.6, $"{folder}/{rig}/{segment.Name} local center {center.Length():F3} looks baked.");
+            }
+        }
+    }
+
     [Fact]
     public void MotionTrack_RelativeRoundTrip()
     {

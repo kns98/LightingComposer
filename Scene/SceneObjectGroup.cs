@@ -775,16 +775,34 @@ public sealed class SceneObjectGroup
         }
     }
 
-    /// <summary>Transforms a point from local to world space.</summary>
+    /// <summary>Transforms a point by this group's own transform (one level, not ancestors).</summary>
     public Vec3 TransformPoint(Vec3 p)
     {
         return TransformConverter.ApplySrt(p, Pivot, Position, Rotation, Scale);
     }
 
-    /// <summary>Transforms a normal from local to world space.</summary>
+    /// <summary>Transforms a normal by this group's own transform (one level, not ancestors).</summary>
     public Vec3 TransformNormal(Vec3 normal)
     {
         return TransformConverter.ApplySrtNormal(normal, Rotation, Scale);
+    }
+
+    /// <summary>Transforms a point from this group's local space to world space through all ancestors.</summary>
+    public Vec3 TransformPointToWorld(Vec3 p)
+    {
+        Vec3 result = p;
+        for (SceneObjectGroup? node = this; node != null; node = node.Parent)
+            result = node.TransformPoint(result);
+        return result;
+    }
+
+    /// <summary>Transforms a direction from this group's local space to world space through all ancestors.</summary>
+    public Vec3 TransformDirectionToWorld(Vec3 direction)
+    {
+        Vec3 result = direction;
+        for (SceneObjectGroup? node = this; node != null; node = node.Parent)
+            result = node.TransformNormal(result);
+        return result;
     }
 
     /// <summary>Returns true when this group holds an unbaked transform.</summary>

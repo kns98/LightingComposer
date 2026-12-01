@@ -358,6 +358,7 @@ internal sealed partial class ComposerSceneSession
         {
             StudioPosing.ApplyPoses(scene, poses);
             scene.RebuildWorldGeometry();
+            RebuildSelectionOverlayCache();
         }
         finally
         {
