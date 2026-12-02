@@ -1603,18 +1603,21 @@ internal sealed class MeshComponentMoveEditCommand : IComposerEditCommand
     private readonly Triangle[] before;
     private readonly Triangle[] after;
     private readonly string description;
+    private readonly bool preservePose;
 
     /// <summary>Snapshots the before and after triangles for an undoable component move.</summary>
     public MeshComponentMoveEditCommand(
         int groupId,
         IEnumerable<Triangle> before,
         IEnumerable<Triangle> after,
-        string description)
+        string description,
+        bool preservePose)
     {
         this.groupId = groupId;
         this.before = before.ToArray();
         this.after = after.ToArray();
         this.description = description;
+        this.preservePose = preservePose;
     }
 
     public string Description => description;
@@ -1633,8 +1636,14 @@ internal sealed class MeshComponentMoveEditCommand : IComposerEditCommand
             ?? throw new InvalidOperationException("The edited mesh no longer exists.");
         group.LocalTriangles.Clear();
         group.LocalTriangles.AddRange(triangles);
-        group.RecalculatePivot();
-        Scene.RecalculatePivotsToRoot(group.Parent);
+        // Pivots derive from current world bounds; recomputing them while
+        // posed would freeze the pose into rest state. Posed edits keep the
+        // rest pivots instead, matching studio posing.
+        if (!preservePose)
+        {
+            group.RecalculatePivot();
+            Scene.RecalculatePivotsToRoot(group.Parent);
+        }
         scene.RebuildWorldGeometry();
     }
 }

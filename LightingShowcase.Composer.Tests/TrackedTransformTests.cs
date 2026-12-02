@@ -336,4 +336,36 @@ public sealed class TrackedTransformTests
         Assert.Equal(thighHash, session.GetModelEvidence(thigh)!.LocalGeometryHash);
         Assert.Equal(propHash, session.GetModelEvidence(prop)!.LocalGeometryHash);
     }
+
+    [Fact]
+    public void VulkanTransformPreviewAbsentWithoutActiveDrag()
+    {
+        using ComposerSceneSession session = new();
+        (_, int thigh, _) = BuildRig(session);
+        AddTrackKey(session, thigh, PoseA, RotA, One);
+        Assert.True(session.UpdateTransformTarget(thigh, PoseA, RotA, One));
+        Assert.True(session.SetSelectedObject(thigh));
+
+        Assert.Null(session.CreateVulkanTransformPreviewForTests());
+    }
+
+    [Fact]
+    public void VulkanTransformPreviewExpressesDragDelta()
+    {
+        using ComposerSceneSession session = new();
+        (_, int thigh, _) = BuildRig(session);
+        Assert.True(session.UpdateTransformTarget(thigh, PoseA, RotA, One));
+        Assert.True(session.SetSelectedObject(thigh));
+        session.BeginTransformPreview(new[] { new PendingTransformEdit(thigh, PoseA, RotA, One) });
+
+        Assert.True(session.UpdateTransformTarget(thigh, PoseB, RotB, Two));
+        var preview = session.CreateVulkanTransformPreviewForTests();
+        Assert.NotNull(preview);
+        Assert.Equal(PoseB - PoseA, preview!.Position);
+        Assert.Equal(RotB - RotA, preview.Rotation);
+        Assert.Equal(new Vec3(Two.X / One.X, Two.Y / One.Y, Two.Z / One.Z), preview.Scale);
+
+        session.EndTransformPreview();
+        Assert.Null(session.CreateVulkanTransformPreviewForTests());
+    }
 }

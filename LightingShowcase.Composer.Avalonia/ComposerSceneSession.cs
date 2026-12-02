@@ -68,6 +68,7 @@ internal sealed partial class ComposerSceneSession : IDisposable
     private int? selectedTriangleIndex;
     private Aabb? selectedOverlayParentBounds;
     private IReadOnlyList<Triangle> selectedOverlayParentTriangles = Array.Empty<Triangle>();
+    private Dictionary<int, (Vec3 Position, Vec3 Rotation, Vec3 Scale)>? transformPreviewBases;
     private const int MaximumCachedSelectionTriangles = 256;
 
     /// <summary>Creates a new session with an empty scene and default lights.</summary>
@@ -1947,23 +1948,86 @@ private static RenderImage RenderVulkanCompute(
         fieldOfViewDegrees: options.FieldOfViewDegrees);
 }
 
-    /// <summary>Returns a transform preview for the selected object, or null when its transform is identity.</summary>
+    /// <summary>Records drag-start transforms so the Vulkan preview can express live deltas.</summary>
+    public void BeginTransformPreview(IEnumerable<PendingTransformEdit> starts)
+    {
+        ArgumentNullException.ThrowIfNull(starts);
+        sceneGate.Wait();
+        try
+        {
+            Dictionary<int, (Vec3 Position, Vec3 Rotation, Vec3 Scale)> bases = new();
+            foreach (PendingTransformEdit edit in starts)
+                bases.TryAdd(edit.Id, (edit.StartPosition, edit.StartRotation, edit.StartScale));
+            transformPreviewBases = bases;
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>Clears the drag-start transforms, disabling the Vulkan live preview.</summary>
+    public void EndTransformPreview()
+    {
+        sceneGate.Wait();
+        try
+        {
+            transformPreviewBases = null;
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>Returns a live-drag delta preview for the selected object, or null when no object drag is active.</summary>
     private VulkanRasterTransformPreview? CreateVulkanTransformPreview()
     {
-        if (selectedObjectId is not int selectedId ||
+        if (transformPreviewBases is not Dictionary<int, (Vec3 Position, Vec3 Rotation, Vec3 Scale)> bases ||
+            selectedObjectId is not int selectedId ||
             scene.GroupById(selectedId) is not SceneObjectGroup target ||
-            IsIdentityTransform(target.Position, target.Rotation, target.Scale))
+            !bases.TryGetValue(selectedId, out (Vec3 Position, Vec3 Rotation, Vec3 Scale) start))
         {
             return null;
         }
+
+        // Prepared buffers already hold the drag-start pose, so only the
+        // movement since then may go into the uniform. Emitting full fields
+        // here would apply the pose twice whenever fields rest non-identity.
+        Vec3 position = target.Position - start.Position;
+        Vec3 rotation = target.Rotation - start.Rotation;
+        Vec3 scale = new(
+            DivideOrOne(target.Scale.X, start.Scale.X),
+            DivideOrOne(target.Scale.Y, start.Scale.Y),
+            DivideOrOne(target.Scale.Z, start.Scale.Z));
+        if (IsIdentityTransform(position, rotation, scale))
+            return null;
 
         return new VulkanRasterTransformPreview(
             target.Id,
             target.SelfAndDescendants().Select(group => group.Id),
             target.Pivot,
-            target.Position,
-            target.Rotation,
-            target.Scale);
+            position,
+            rotation,
+            scale);
+    }
+
+    /// <summary>Divides scale components, returning one when the divisor is not positive.</summary>
+    private static double DivideOrOne(double value, double divisor) =>
+        divisor > 0.0 && double.IsFinite(value) && double.IsFinite(divisor) ? value / divisor : 1.0;
+
+    /// <summary>Returns the live-drag Vulkan transform preview for tests, or null when none applies.</summary>
+    internal VulkanRasterTransformPreview? CreateVulkanTransformPreviewForTests()
+    {
+        sceneGate.Wait();
+        try
+        {
+            return CreateVulkanTransformPreview();
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
     }
 
     /// <summary>Draws bounds boxes for non-active multi-selection members. The caller must hold the scene lock.</summary>
@@ -2145,6 +2209,7 @@ private static RenderImage RenderVulkanCompute(
         selectionMode = ComposerSelectionMode.Object;
         selectedOverlayParentBounds = null;
         selectedOverlayParentTriangles = Array.Empty<Triangle>();
+        transformPreviewBases = null;
         meshTopologyByGroup.Clear();
     }
 

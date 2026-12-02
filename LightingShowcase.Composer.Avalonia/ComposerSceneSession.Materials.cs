@@ -640,7 +640,9 @@ internal sealed partial class ComposerSceneSession
         scene.RebuildWorldGeometry();
         meshTopologyByGroup.Clear();
         RebuildSelectionOverlayCache();
-        command = new GeometryStateEditCommand(description, id, before, after);
+        command = new GeometryStateEditCommand(
+            description, id, before, after,
+            preservePose: !IsIdentityTransform(group.Position, group.Rotation, group.Scale));
         return true;
     }
 

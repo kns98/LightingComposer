@@ -526,6 +526,8 @@ internal sealed class ComposerTransformController
             meshComponent ? new Vec3(1, 1, 1) : state!.Scale,
             hit,
             meshComponent);
+        if (!meshComponent)
+            session.BeginTransformPreview(targets.Select(target => new PendingTransformEdit(target.Id, target.StartPosition, target.StartRotation, target.StartScale)));
         statusText.Text = meshComponent
             ? $"Moving selected {selectedSelectionMode().ToString().ToLowerInvariant()} on {hit.Axis}…"
             : targets.Count > 1
@@ -728,6 +730,7 @@ internal sealed class ComposerTransformController
             .Select(target => new PendingTransformEdit(target.Id, target.StartPosition, target.StartRotation, target.StartScale))
             .ToArray();
         drag = null;
+        session.EndTransformPreview();
 
         if (!meshComponent && !touched)
             return true;
@@ -791,6 +794,7 @@ internal sealed class ComposerTransformController
                 target.Id, target.StartPosition, target.StartRotation, target.StartScale)));
             selection.LoadInspectorFromSelection();
         }
+        session.EndTransformPreview();
         drag = null;
     }
 

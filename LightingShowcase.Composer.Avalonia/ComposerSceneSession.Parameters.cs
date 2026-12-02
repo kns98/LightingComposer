@@ -222,7 +222,9 @@ internal sealed partial class ComposerSceneSession
             group.PrimitiveSourceName = null;
             group.PrimitiveParameters.Clear();
             BakedGeometryState after = BakedGeometryState.Capture(group);
-            editHistory.PushApplied(new GeometryStateEditCommand("Convert primitive to mesh", id, before, after));
+            editHistory.PushApplied(new GeometryStateEditCommand(
+                "Convert primitive to mesh", id, before, after,
+                preservePose: !IsIdentityTransform(group.Position, group.Rotation, group.Scale)));
             meshTopologyByGroup.Remove(id);
             RebuildSelectionOverlayCache();
             ScenePath = null;
@@ -255,7 +257,8 @@ internal sealed partial class ComposerSceneSession
             $"Edit {group.PrimitiveSourceName ?? group.PrimitiveKind ?? "primitive"} parameters",
             id,
             preview.BeforeGeometry,
-            after));
+            after,
+            preservePose: !IsIdentityTransform(group.Position, group.Rotation, group.Scale)));
         ScenePath = null;
         return true;
     }

@@ -332,14 +332,16 @@ internal sealed class GeometryStateEditCommand : IComposerEditCommand
     private readonly int groupId;
     private readonly BakedGeometryState before;
     private readonly BakedGeometryState after;
+    private readonly bool preservePose;
 
     /// <summary>Initializes a new geometry replacement command with before and after state.</summary>
-    public GeometryStateEditCommand(string description, int groupId, BakedGeometryState before, BakedGeometryState after)
+    public GeometryStateEditCommand(string description, int groupId, BakedGeometryState before, BakedGeometryState after, bool preservePose)
     {
         Description = description;
         this.groupId = groupId;
         this.before = before;
         this.after = after;
+        this.preservePose = preservePose;
     }
 
     public string Description { get; }
@@ -356,10 +358,31 @@ internal sealed class GeometryStateEditCommand : IComposerEditCommand
     {
         SceneObjectGroup group = scene.GroupById(groupId)
             ?? throw new InvalidOperationException("The edited scene node no longer exists.");
+        Dictionary<int, (Vec3 Position, Vec3 Rotation, Vec3 Scale)>? savedFields = null;
+        if (preservePose)
+        {
+            // Snapshot restores reset subtree transforms to identity. Posed
+            // edits never baked, so their fields must survive the restore.
+            savedFields = group.SelfAndDescendants()
+                .ToDictionary(node => node.Id, node => (node.Position, node.Rotation, node.Scale));
+        }
         state.Restore(scene);
-        foreach (SceneObjectGroup node in group.SelfAndDescendants().Reverse())
-            node.RecalculatePivot();
-        Scene.RecalculatePivotsToRoot(group.Parent);
+        if (savedFields != null)
+        {
+            foreach (SceneObjectGroup node in group.SelfAndDescendants())
+            {
+                (Vec3 position, Vec3 rotation, Vec3 scale) = savedFields[node.Id];
+                node.Position = position;
+                node.Rotation = rotation;
+                node.Scale = scale;
+            }
+        }
+        else
+        {
+            foreach (SceneObjectGroup node in group.SelfAndDescendants().Reverse())
+                node.RecalculatePivot();
+            Scene.RecalculatePivotsToRoot(group.Parent);
+        }
         scene.RebuildWorldGeometry();
     }
 }

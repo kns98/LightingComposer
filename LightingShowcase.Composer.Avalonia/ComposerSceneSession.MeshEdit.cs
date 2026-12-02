@@ -527,7 +527,12 @@ internal sealed partial class ComposerSceneSession
                 return true;
             }
 
-            group.BakeCurrentTransform();
+            // Baking would fuse a posed rest transform into the triangles and
+            // zero the fields. Posed edits move local verts only, keeping the
+            // fields and rest pivots exactly as studio posing does.
+            bool preservePose = !IsIdentityTransform(group.Position, group.Rotation, group.Scale);
+            if (!preservePose)
+                group.BakeCurrentTransform();
             meshTopologyByGroup.Remove(group.Id);
             ComposerMeshTopology topology = GetMeshTopology(group);
             Triangle[] before = group.LocalTriangles.ToArray();
@@ -535,15 +540,19 @@ internal sealed partial class ComposerSceneSession
             group.LocalTriangles.Clear();
             group.LocalTriangles.AddRange(after);
             ClearPrimitiveMetadata(group);
-            group.RecalculatePivot();
-            Scene.RecalculatePivotsToRoot(group.Parent);
+            if (!preservePose)
+            {
+                group.RecalculatePivot();
+                Scene.RecalculatePivotsToRoot(group.Parent);
+            }
             scene.RebuildWorldGeometry();
 
             editHistory.PushApplied(new MeshComponentMoveEditCommand(
                 group.Id,
                 before,
                 after,
-                $"Move {selection.Mode.ToString().ToLowerInvariant()}"));
+                $"Move {selection.Mode.ToString().ToLowerInvariant()}",
+                preservePose));
 
             meshMovePreviewLocal = Vec3.Zero;
             meshMovePreviewWorld = Vec3.Zero;
@@ -629,7 +638,9 @@ internal sealed partial class ComposerSceneSession
                 return false;
             }
 
-            group.BakeCurrentTransform();
+            bool preservePose = !IsIdentityTransform(group.Position, group.Rotation, group.Scale);
+            if (!preservePose)
+                group.BakeCurrentTransform();
             meshTopologyByGroup.Remove(group.Id);
             ComposerMeshTopology topology = GetMeshTopology(group);
             if (selection.ElementIndex < 0 || selection.ElementIndex >= topology.Faces.Count)
@@ -657,15 +668,19 @@ internal sealed partial class ComposerSceneSession
             // belong to each polygon, so preserve that authored topology instead
             // of asking a geometric heuristic to rediscover it afterward.
             group.SetLogicalFaceTriangleGroups(edit.LogicalFaceTriangleGroups);
-            group.RecalculatePivot();
-            Scene.RecalculatePivotsToRoot(group.Parent);
+            if (!preservePose)
+            {
+                group.RecalculatePivot();
+                Scene.RecalculatePivotsToRoot(group.Parent);
+            }
             scene.RebuildWorldGeometry();
             BakedGeometryState after = BakedGeometryState.Capture(group);
             editHistory.PushApplied(new GeometryStateEditCommand(
                 inset ? "Inset face" : "Extrude face",
                 group.Id,
                 before,
-                after));
+                after,
+                preservePose));
 
             selectedMeshSelection = null;
             hoveredMeshSelection = null;
