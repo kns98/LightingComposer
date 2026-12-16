@@ -1,0 +1,216 @@
+# Cleanup.motion - a man tidies a room: walks, grabs a cube and a book,
+# carries them to the crate and table, sits on the sofa, stretches, waves.
+# Facing +X throughout (no root turns: limbs are posed absolute). Timing in
+# seconds at the movie fps. Full language spec: docs/MOTION_SCRIPT.md.
+
+motion "Cleanup" duration 34s
+
+cast
+  rig cleaner "Cleaner"
+  prop cube "ToyCube"
+  prop book "Book"
+end
+
+# ---------------- reusable moves ----------------
+
+# Neutral stand: limbs to rest (root travel stays separate).
+sub stand(rig: rig, start: time, end: time)
+  rotate rig.near.thigh    to (0,0,180deg) from start to end
+  rotate rig.far.thigh     to (0,0,180deg) from start to end
+  rotate rig.near.shin     to (0,0,180deg) from start to end
+  rotate rig.far.shin      to (0,0,180deg) from start to end
+  rotate rig.near.boot     to (0,0,180deg) from start to end
+  rotate rig.far.boot      to (0,0,180deg) from start to end
+  rotate rig.near.upperarm to (0,0,180deg) from start to end
+  rotate rig.far.upperarm  to (0,0,180deg) from start to end
+  rotate rig.near.forearm  to (0,0,180deg) from start to end
+  rotate rig.far.forearm   to (0,0,180deg) from start to end
+  rotate rig.near.hand     to (0,0,180deg) from start to end
+  rotate rig.far.hand      to (0,0,180deg) from start to end
+end
+
+# One gait cycle: near leg swings forward while far leg goes back, then
+# recover (net zero limbs); body bobs once. Travel is separate.
+sub step(rig: rig, start: time, end: time, swing: angle = 22deg, arm: angle = 16deg, lift: dist = 0.03)
+  move   rig.root         by (0,lift,0)   from start to end back
+  rotate rig.near.thigh  by (0,0,swing)  from start to end back
+  rotate rig.far.thigh   by (0,0,-swing) from start to end back
+  rotate rig.near.shin   by (0,0,swing)  from start to end back
+  rotate rig.far.shin    by (0,0,-swing) from start to end back
+  rotate rig.near.boot   by (0,0,-swing) from start to end back
+  rotate rig.far.boot    by (0,0,swing)  from start to end back
+  rotate rig.near.upperarm by (0,0,-arm) from start to end back
+  rotate rig.far.upperarm  by (0,0,arm)  from start to end back
+  rotate rig.near.forearm  by (0,0,-arm) from start to end back
+  rotate rig.far.forearm   by (0,0,arm)  from start to end back
+  rotate rig.near.hand     by (0,0,-arm) from start to end back
+  rotate rig.far.hand      by (0,0,arm)  from start to end back
+end
+
+# Walk legs only (arms handled separately so carries can hold still).
+sub legstep(rig: rig, start: time, end: time, swing: angle = 22deg, lift: dist = 0.03)
+  move   rig.root       by (0,lift,0)   from start to end back
+  rotate rig.near.thigh by (0,0,swing)  from start to end back
+  rotate rig.far.thigh  by (0,0,-swing) from start to end back
+  rotate rig.near.shin  by (0,0,swing)  from start to end back
+  rotate rig.far.shin   by (0,0,-swing) from start to end back
+  rotate rig.near.boot  by (0,0,-swing) from start to end back
+  rotate rig.far.boot   by (0,0,swing)  from start to end back
+end
+
+# Bend to grab with the near hand: deep dip, reach down-forward.
+sub bend(rig: rig, start: time, end: time)
+  move   rig.root         by (0,-0.55,0)        from start to end
+  rotate rig.near.thigh    to (0,0,200deg)      from start to end
+  rotate rig.far.thigh     to (0,0,195deg)      from start to end
+  rotate rig.near.shin     to (0,0,170deg)      from start to end
+  rotate rig.far.shin      to (0,0,172deg)      from start to end
+  rotate rig.near.upperarm to (8deg,0,195deg)   from start to end
+  rotate rig.near.forearm  to (0,0,205deg)      from start to end
+  rotate rig.near.hand     to (0,0,205deg)      from start to end
+  rotate rig.far.upperarm  to (0,0,170deg)      from start to end
+  rotate rig.far.forearm   to (0,0,175deg)      from start to end
+  rotate rig.far.hand      to (0,0,175deg)      from start to end
+end
+
+# Rise from a bend back to standing.
+sub rise(rig: rig, start: time, end: time)
+  move   rig.root         by (0,0.55,0)    from start to end
+  rotate rig.near.thigh    to (0,0,180deg) from start to end
+  rotate rig.far.thigh     to (0,0,180deg) from start to end
+  rotate rig.near.shin     to (0,0,180deg) from start to end
+  rotate rig.far.shin      to (0,0,180deg) from start to end
+  rotate rig.near.boot     to (0,0,180deg) from start to end
+  rotate rig.far.boot      to (0,0,180deg) from start to end
+end
+
+# Cradle pose for carrying in the near arm.
+sub carryhold(rig: rig, start: time, end: time)
+  rotate rig.near.upperarm to (15deg,0,190deg) from start to end
+  rotate rig.near.forearm  to (0,0,240deg)     from start to end
+  rotate rig.near.hand     to (0,0,240deg)     from start to end
+end
+
+# Lower the near arm to place an object.
+sub placehold(rig: rig, start: time, end: time)
+  rotate rig.near.upperarm to (0,0,250deg) from start to end
+  rotate rig.near.forearm  to (0,0,260deg) from start to end
+  rotate rig.near.hand     to (0,0,260deg) from start to end
+end
+
+# Sit sideways on the sofa: hips down, thighs level, shins vertical.
+# Root uses a delta: absolute anchors add on top of earlier travel legs.
+sub sit(rig: rig, start: time, end: time)
+  move   rig.root         by (0,-0.39,0)       from start to end
+  rotate rig.near.thigh    to (0,0,270deg)     from start to end
+  rotate rig.far.thigh     to (0,0,270deg)     from start to end
+  rotate rig.near.shin     to (0,0,180deg)     from start to end
+  rotate rig.far.shin      to (0,0,180deg)     from start to end
+  rotate rig.near.boot     to (0,0,180deg)     from start to end
+  rotate rig.far.boot      to (0,0,180deg)     from start to end
+  rotate rig.near.upperarm to (0,0,200deg)     from start to end
+  rotate rig.far.upperarm  to (0,0,200deg)     from start to end
+  rotate rig.near.forearm  to (0,0,215deg)     from start to end
+  rotate rig.far.forearm   to (0,0,215deg)     from start to end
+  rotate rig.near.hand     to (0,0,215deg)     from start to end
+  rotate rig.far.hand      to (0,0,215deg)     from start to end
+end
+
+# Arms straight overhead.
+sub armsup(rig: rig, start: time, end: time)
+  rotate rig.near.upperarm to (0,0,360deg) from start to end
+  rotate rig.far.upperarm  to (0,0,360deg) from start to end
+  rotate rig.near.forearm  to (0,0,360deg) from start to end
+  rotate rig.far.forearm   to (0,0,360deg) from start to end
+  rotate rig.near.hand     to (0,0,360deg) from start to end
+  rotate rig.far.hand      to (0,0,360deg) from start to end
+end
+
+# One slow breath: a small rise and settle.
+sub breathe(rig: rig, start: time, end: time)
+  move rig.root by (0,0.02,0) from start to end back
+end
+
+# One hand wave wag.
+sub wave(rig: rig, start: time, end: time)
+  rotate rig.near.forearm by (25deg,0,0) from start to end back
+end
+
+# ---------------- the film ----------------
+
+# Settle at center.
+call stand(cleaner, 0s, 1s)
+
+# Walk to the cube at (-1.5, 0.12, 1.5); stop beside it.
+move cleaner.root by (-1.7,0,1.15) from 1s to 3.5s linear
+call step(cleaner, 1s, 2.2s)
+call step(cleaner, 2.2s, 3.4s)
+
+# Bend and grab the cube; lift it as he rises.
+call bend(cleaner, 3.5s, 4.5s)
+call rise(cleaner, 4.5s, 5.5s)
+call carryhold(cleaner, 4.5s, 5.5s)
+move cube to (-1.5,1.0,1.6) from 4.5s to 5.5s
+
+# Carry to the crate; the cube travels with the root.
+move cleaner.root by (-1.4,0,-3.35) from 5.5s to 9.5s linear
+move cube by (-1.4,0,-3.35) from 5.5s to 9.5s linear
+call legstep(cleaner, 5.5s, 6.7s)
+call legstep(cleaner, 6.7s, 7.9s)
+call legstep(cleaner, 7.9s, 9.1s)
+call carryhold(cleaner, 5.5s, 9.5s)
+
+# Place the cube on the crate.
+call placehold(cleaner, 9.5s, 10.5s)
+move cube by (-0.6,-0.18,-0.75) from 9.5s to 10.5s
+
+# Long walk across the room to the sofa.
+move cleaner.root by (5.6,0,0.2) from 10.5s to 15.5s linear
+call step(cleaner, 10.5s, 11.7s)
+call step(cleaner, 11.7s, 12.9s)
+call step(cleaner, 12.9s, 14.1s)
+call step(cleaner, 14.1s, 15.3s)
+
+# Sidle into position and sit.
+move cleaner.root by (0,0,-1.05) from 15.5s to 16.5s linear
+call legstep(cleaner, 15.5s, 16.5s, swing=12deg)
+call sit(cleaner, 16.5s, 18s)
+
+# Rest: breathe on the sofa.
+call breathe(cleaner, 18s, 19s)
+call breathe(cleaner, 19s, 20s)
+
+# Stand and return to the floor spot.
+move cleaner.root by (0,0.39,1.05) from 20s to 21.5s
+call stand(cleaner, 20s, 21.5s)
+
+# Walk to the book.
+move cleaner.root by (-1.3,0,1.2) from 21.5s to 23.5s linear
+call step(cleaner, 21.5s, 22.5s)
+call step(cleaner, 22.5s, 23.5s)
+
+# Grab the book and lift it.
+call bend(cleaner, 23.5s, 24.5s)
+call rise(cleaner, 24.5s, 25.5s)
+call carryhold(cleaner, 24.5s, 25.5s)
+move book to (1.5,0.95,-0.1) from 24.5s to 25.5s
+
+# Carry to the side table.
+move cleaner.root by (-2.9,0,-1.5) from 25.5s to 28.5s linear
+move book by (-2.9,0,-1.5) from 25.5s to 28.5s linear
+call legstep(cleaner, 25.5s, 26.7s)
+call legstep(cleaner, 26.7s, 27.9s)
+call carryhold(cleaner, 25.5s, 28.5s)
+
+# Place the book on the table.
+call placehold(cleaner, 28.5s, 29.3s)
+move book by (-0.6,-0.11,-1.3) from 28.5s to 29.3s
+
+# Stroll to the middle, stretch, wave, settle.
+move cleaner.root by (2.2,0,1.8) from 29.3s to 31.8s linear
+call step(cleaner, 29.3s, 30.5s)
+call step(cleaner, 30.5s, 31.7s)
+call armsup(cleaner, 31.8s, 32.6s)
+call wave(cleaner, 32.6s, 32.9s)
+call wave(cleaner, 32.9s, 33.2s)
+call stand(cleaner, 33.2s, 34s)

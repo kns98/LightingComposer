@@ -93,6 +93,8 @@ internal sealed class ComposerWindow : Window
         new(ComposerGizmoAxis.Z, "Lock Z")
     ];
 
+    private readonly Dictionary<int, ComposerGizmoMode> gizmoBeforeAnimate = new();
+
     private readonly string[] primitiveChoices =
     [
         "Circle",
@@ -403,6 +405,8 @@ internal sealed class ComposerWindow : Window
             () => { OpenMaterialEditor(); return Task.CompletedTask; },
             RenameSelectedObjectAsync,
             () => nameBox.IsEnabled && selectionModeBox.IsEnabled,
+            AnimateSelectedObjectAsync,
+            () => nameBox.IsEnabled && selectionModeBox.IsEnabled && session.SelectedObjectId is int animateId && session.IsRigGroup(animateId),
             ApplyInspectorAsync, ResetSelectedTransformAsync,
             () => { FrameSelected(); return Task.CompletedTask; },
             async index => { primitiveBox.SelectedIndex = index; await AddPrimitiveAsync(); },
@@ -431,13 +435,14 @@ internal sealed class ComposerWindow : Window
             () => SelectedSelectionMode,
             SelectSelectionMode,
             UpdateHistoryButtons,
-            RenameObjectAsync);
+            RenameObjectAsync,
+            AnimateObjectAsync);
 
         transformController = new ComposerTransformController(
             session, renderController, selectionController, dialogController, viewport, pathText, statusText,
             nameBox, visibleBox,
             positionX, positionY, positionZ, rotationX, rotationY, rotationZ, scaleX, scaleY, scaleZ,
-            () => SelectedSelectionMode, () => SelectedGizmoMode, () => SelectedMoveAxisLock,
+            () => SelectedSelectionMode, () => SelectedGizmoMode, SelectGizmoMode, () => SelectedMoveAxisLock,
             () => SelectedRenderer.Kind, () => SelectedRenderer.Label,
             SetBusy, UpdateHistoryButtons, ReportOperationFailure, lifetimeCancellation.Token);
         renderController.ObjectGizmoOnlyProvider = () => transformController.ObjectGizmoOnly;
@@ -747,6 +752,47 @@ private async Task OpenRenderSettingsAsync()
     private Task RenameSelectedObjectAsync() => nameBox.IsEnabled && selectionController.ActiveObjectId is int id
         ? RenameObjectAsync(id)
         : Task.CompletedTask;
+
+    private Task AnimateSelectedObjectAsync() => nameBox.IsEnabled && selectionController.ActiveObjectId is int id
+        ? AnimateObjectAsync(id)
+        : Task.CompletedTask;
+
+    private Task AnimateObjectAsync(int id)
+    {
+        if (!selectionModeBox.IsEnabled || session.GetObjectState(id) is not ComposerObjectState item)
+            return Task.CompletedTask;
+        if (!session.IsRigGroup(id))
+        {
+            statusText.Text = $"'{item.Name}' is not a rigged figure.";
+            return Task.CompletedTask;
+        }
+        if (SelectedGizmoMode != ComposerGizmoMode.Rotate)
+        {
+            gizmoBeforeAnimate[id] = SelectedGizmoMode;
+            SelectGizmoMode(ComposerGizmoMode.Rotate);
+        }
+        dialogController.OpenRigAnimateWindow(
+            id,
+            item.Name,
+            () =>
+            {
+                pathText.Text = "Untitled composition (modified)";
+                UpdateHistoryButtons();
+            },
+            () => _ = renderController.RequestRenderAsync(interactive: true),
+            onClosed: () =>
+            {
+                if (gizmoBeforeAnimate.TryGetValue(id, out ComposerGizmoMode previous))
+                {
+                    gizmoBeforeAnimate.Remove(id);
+                    if (SelectedGizmoMode == ComposerGizmoMode.Rotate)
+                        SelectGizmoMode(previous);
+                }
+            });
+        statusText.Text = $"Animating {item.Name}. Drag its joint gizmos, scrub the timeline, and set keys; play the movie in the Animation Studio.";
+        _ = renderController.RequestRenderAsync(interactive: true);
+        return Task.CompletedTask;
+    }
 
     private async Task RenameObjectAsync(int id)
     {

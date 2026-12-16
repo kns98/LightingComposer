@@ -53,6 +53,7 @@ internal sealed class ComposerSelectionController
     private readonly Action<ComposerSelectionMode> selectMode;
     private readonly Action updateHistory;
     private readonly Func<int, Task> renameObject;
+    private readonly Func<int, Task> animateObject;
 
     private readonly HashSet<int> expandedObjectIds = new();
     private readonly Dictionary<int, int> trianglePageOffsets = new();
@@ -95,7 +96,8 @@ internal sealed class ComposerSelectionController
         Func<ComposerSelectionMode> selectedMode,
         Action<ComposerSelectionMode> selectMode,
         Action updateHistory,
-        Func<int, Task> renameObject)
+        Func<int, Task> renameObject,
+        Func<int, Task> animateObject)
     {
         this.session = session;
         this.renderer = renderer;
@@ -128,6 +130,7 @@ internal sealed class ComposerSelectionController
         this.selectMode = selectMode;
         this.updateHistory = updateHistory;
         this.renameObject = renameObject;
+        this.animateObject = animateObject;
     }
 
     public int? ActiveObjectId
@@ -312,9 +315,14 @@ internal sealed class ComposerSelectionController
                 : Brushes.Transparent
         };
         select.Click += (_, _) => SelectObject(node.Id, controlHeld);
+        MenuItem animate = new() { Header = "_Animate…" };
+        animate.Click += async (_, _) => await animateObject(node.Id);
+        animate.IsEnabled = session.IsRigGroup(node.Id);
+        if (!animate.IsEnabled)
+            ToolTip.SetTip(animate, "Only rigged figures can be animated here.");
         MenuItem rename = new() { Header = "_Rename…" };
         rename.Click += async (_, _) => await renameObject(node.Id);
-        select.ContextMenu = new ContextMenu { ItemsSource = new[] { rename } };
+        select.ContextMenu = new ContextMenu { ItemsSource = new object[] { animate, rename } };
         row.Children.Add(select);
         Grid.SetColumn(select, 1);
         branch.Children.Add(row);

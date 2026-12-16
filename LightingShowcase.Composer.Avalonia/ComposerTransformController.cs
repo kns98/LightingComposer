@@ -5,6 +5,7 @@
 // Turns pointer drags on move, rotate, and scale gizmos into live previews and final baked transform edits.
 // -----------------------------------------------------------------------------
 
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -92,7 +93,12 @@ internal sealed class ComposerTransformController
         public Point LastImagePoint { get; set; }
         public double LastPointerAngle { get; set; }
         public double AccumulatedGesture { get; set; }
+        public RigFollowState? RigFollow { get; set; }
     }
+
+    private sealed record RigFollowState(
+        Dictionary<int, IReadOnlyDictionary<int, MotionPose>> RestByRig,
+        Dictionary<int, MotionPose> FollowerStarts);
 
     private readonly ComposerSceneSession session;
     private readonly ComposerRenderController renderer;
@@ -114,6 +120,7 @@ internal sealed class ComposerTransformController
     private readonly TextBox scaleZ;
     private readonly Func<ComposerSelectionMode> selectedSelectionMode;
     private readonly Func<ComposerGizmoMode> selectedGizmoMode;
+    private readonly Action<ComposerGizmoMode> switchGizmoMode;
     private readonly Func<ComposerGizmoAxis> selectedMoveAxis;
     private readonly Func<ComposerRendererKind> selectedRenderer;
     private readonly Func<string> selectedRendererLabel;
@@ -123,6 +130,18 @@ internal sealed class ComposerTransformController
     private readonly CancellationToken lifetimeToken;
 
     private GizmoDragState? drag;
+    private long lastRigPreviewTimestamp;
+
+    /// <summary>Throttles live rig-follow rebuilds to about 30 Hz during drags.</summary>
+    private bool RigPreviewDue()
+    {
+        long now = Stopwatch.GetTimestamp();
+        long minimumInterval = Math.Max(1, Stopwatch.Frequency / 30);
+        if (now - lastRigPreviewTimestamp < minimumInterval)
+            return false;
+        lastRigPreviewTimestamp = now;
+        return true;
+    }
 
     /// <summary>Initializes the transform controller with its session, views, and callbacks.</summary>
     public ComposerTransformController(
@@ -146,6 +165,7 @@ internal sealed class ComposerTransformController
         TextBox scaleZ,
         Func<ComposerSelectionMode> selectedSelectionMode,
         Func<ComposerGizmoMode> selectedGizmoMode,
+        Action<ComposerGizmoMode> switchGizmoMode,
         Func<ComposerGizmoAxis> selectedMoveAxis,
         Func<ComposerRendererKind> selectedRenderer,
         Func<string> selectedRendererLabel,
@@ -174,6 +194,7 @@ internal sealed class ComposerTransformController
         this.scaleZ = scaleZ;
         this.selectedSelectionMode = selectedSelectionMode;
         this.selectedGizmoMode = selectedGizmoMode;
+        this.switchGizmoMode = switchGizmoMode;
         this.selectedMoveAxis = selectedMoveAxis;
         this.selectedRenderer = selectedRenderer;
         this.selectedRendererLabel = selectedRendererLabel;
@@ -457,14 +478,73 @@ internal sealed class ComposerTransformController
         }
     }
 
+    /// <summary>
+    /// Arms transient rig posing when every target sits in a rig with an open
+    /// Animate window. Mixed or unopened selections keep the normal bake path.
+    /// </summary>
+    private RigFollowState? TryRigFollow(IEnumerable<int> targetIds)
+    {
+        Dictionary<int, IReadOnlyDictionary<int, MotionPose>> restByRig = new();
+        foreach (int id in targetIds)
+        {
+            int? rig = session.TryGetEnclosingRigRoot(id);
+            if (rig == null)
+                return null;
+            if (restByRig.ContainsKey(rig.Value))
+                continue;
+            IReadOnlyDictionary<int, MotionPose>? rest = dialogs.GetRigAnimateRest(rig.Value);
+            if (rest == null)
+                return null;
+            restByRig[rig.Value] = rest;
+        }
+        if (restByRig.Count == 0)
+            return null;
+        return new RigFollowState(
+            restByRig,
+            new Dictionary<int, MotionPose>(session.CaptureRigChainPoses(targetIds)));
+    }
+
+    /// <summary>
+    /// Selects the rig joint dot under the pointer, revealing that joint's
+    /// gizmo. Returns true when a dot was hit (the press is swallowed).
+    /// </summary>
+    private bool TrySelectJointDot(Point imagePoint)
+    {
+        if (selectedSelectionMode() != ComposerSelectionMode.Object)
+            return false;
+        CameraDefinition camera = renderer.ViewportCamera;
+        int width = renderer.LastRenderWidth;
+        int height = renderer.LastRenderHeight;
+        if (width <= 0 || height <= 0)
+            return false;
+        int? dotId = session.PickRigJointDot(camera, imagePoint.X / width, imagePoint.Y / height, width, height);
+        if (dotId == null)
+            return false;
+        selection.SelectObject(dotId.Value, toggle: false);
+        string name = session.GetObjectState(dotId.Value)?.Name ?? "Joint";
+        if (session.TryGetEnclosingRigRoot(dotId.Value) is int rig && rig != dotId.Value &&
+            selectedGizmoMode() != ComposerGizmoMode.Rotate)
+        {
+            switchGizmoMode(ComposerGizmoMode.Rotate);
+            statusText.Text = $"Selected {name}; rotate gizmo on. Drag its rings to pose.";
+        }
+        else
+        {
+            statusText.Text = $"Selected {name}; drag its gizmo to pose.";
+        }
+        return true;
+    }
+
     /// <summary>Begins a gizmo drag when the pointer hits the active gizmo.</summary>
     public bool TryBeginGizmoDrag(Point viewportPoint)
     {
-        if (selection.ActiveObjectId is not int selectedId ||
-            session.GetActiveSelectionBounds() is not Aabb bounds ||
-            !TryViewportToImagePoint(viewportPoint, out Point imagePoint))
-        {
+        if (!TryViewportToImagePoint(viewportPoint, out Point imagePoint))
             return false;
+
+        if (selection.ActiveObjectId is not int selectedId ||
+            session.GetActiveSelectionBounds() is not Aabb bounds)
+        {
+            return TrySelectJointDot(imagePoint);
         }
 
         bool meshComponent = selectedSelectionMode() != ComposerSelectionMode.Object && session.HasMeshComponentSelection;
@@ -485,7 +565,7 @@ internal sealed class ComposerTransformController
                 meshComponent ? selectedMoveAxis() : ComposerGizmoAxis.None,
                 out ComposerGizmoHit hit))
         {
-            return false;
+            return !meshComponent && TrySelectJointDot(imagePoint);
         }
 
         // Object-mode drags move the whole multi-selection: the active gizmo is
@@ -515,6 +595,19 @@ internal sealed class ComposerTransformController
             targets.Add(new GizmoDragTarget(selectedId, Vec3.Zero, Vec3.Zero, new Vec3(1, 1, 1)));
         }
 
+        RigFollowState? rigFollow = !meshComponent ? TryRigFollow(targets.Select(target => target.Id)) : null;
+        if (rigFollow != null && mode != ComposerGizmoMode.Rotate &&
+            session.TryGetEnclosingRigRoot(selectedId) is int activeRig && activeRig != selectedId)
+        {
+            if (mode != ComposerGizmoMode.Translate)
+            {
+                statusText.Text = "Rig limbs rotate about their joints: press R for the rotate gizmo.";
+                return false;
+            }
+            switchGizmoMode(ComposerGizmoMode.Rotate);
+            mode = ComposerGizmoMode.Rotate;
+        }
+
         drag = new GizmoDragState(
             selectedId,
             targets,
@@ -525,14 +618,22 @@ internal sealed class ComposerTransformController
             meshComponent ? Vec3.Zero : state!.Rotation,
             meshComponent ? new Vec3(1, 1, 1) : state!.Scale,
             hit,
-            meshComponent);
-        if (!meshComponent)
+            meshComponent)
+        {
+            RigFollow = rigFollow
+        };
+        // Rig posing drags rebuild live instead: the Vulkan delta preview only
+        // expresses the selected object, which would freeze followers mid-drag
+        // (and double-apply on top of rebuilt geometry).
+        if (!meshComponent && rigFollow == null)
             session.BeginTransformPreview(targets.Select(target => new PendingTransformEdit(target.Id, target.StartPosition, target.StartRotation, target.StartScale)));
         statusText.Text = meshComponent
             ? $"Moving selected {selectedSelectionMode().ToString().ToLowerInvariant()} on {hit.Axis}…"
-            : targets.Count > 1
-                ? $"Dragging {hit.Axis} {mode.ToString().ToLowerInvariant()} gizmo on {targets.Count} objects; release to bake each about its own pivot…"
-                : $"Dragging {hit.Axis} {mode.ToString().ToLowerInvariant()} gizmo…";
+            : rigFollow != null
+                ? "Posing the rig (transient); followers stay connected. Set key in Animate to keep it…"
+                : targets.Count > 1
+                    ? $"Dragging {hit.Axis} {mode.ToString().ToLowerInvariant()} gizmo on {targets.Count} objects; release to bake each about its own pivot…"
+                    : $"Dragging {hit.Axis} {mode.ToString().ToLowerInvariant()} gizmo…";
         return true;
     }
 
@@ -649,6 +750,14 @@ internal sealed class ComposerTransformController
             }
             updated = ApplyDragPreviewToTargets(current, updatedPosition, updatedRotation, updatedScale) > 0;
         }
+        if (updated && current.RigFollow != null)
+        {
+            session.FollowRigDrag(current.Targets.Select(target => target.Id), current.RigFollow.RestByRig);
+            ComposerRendererKind liveKind = selectedRenderer();
+            if ((liveKind == ComposerRendererKind.VulkanRaster || renderer.CanRenderContinuously(liveKind)) &&
+                RigPreviewDue())
+                session.FinishRigDragPose();
+        }
         if (!updated)
         {
             drag = null;
@@ -658,7 +767,8 @@ internal sealed class ComposerTransformController
 
         if (!current.MeshComponent)
             selection.LoadInspectorFromSelection();
-        pathText.Text = "Untitled composition (modified)";
+        if (current.RigFollow == null)
+            pathText.Text = "Untitled composition (modified)";
 
         ComposerRendererKind rendererKind = selectedRenderer();
         if (rendererKind == ComposerRendererKind.VulkanRaster || renderer.CanRenderContinuously(rendererKind))
@@ -732,6 +842,25 @@ internal sealed class ComposerTransformController
         drag = null;
         session.EndTransformPreview();
 
+        // Rig posing drags stay transient until keyed: followers already follow,
+        // and a dialog offers to integrate the move as a named action range.
+        // No bake, no undo step.
+        if (current.RigFollow != null)
+        {
+            if (!touched)
+                return true;
+            await renderer.StopCurrentRenderAsync();
+            await Task.Run(() => session.FinishRigDragPose(), lifetimeToken);
+            selection.LoadInspectorFromSelection();
+            selection.RefreshObjectTree(commitId);
+            bool integrated = current.RigFollow.RestByRig.Count == 1 &&
+                await PromptIntegrateRigDragAsync(targetIds, current.RigFollow);
+            if (!integrated)
+                statusText.Text = "Posed the rig (transient); Set key in Animate to keep it.";
+            await renderer.RequestRenderAsync(interactive: false);
+            return true;
+        }
+
         if (!meshComponent && !touched)
             return true;
 
@@ -779,6 +908,64 @@ internal sealed class ComposerTransformController
         return true;
     }
 
+    /// <summary>
+    /// Offers to integrate a rig drag as a named action range. Snapshots the
+    /// dragged pose first so dialog scrubs cannot disturb it. Returns true
+    /// when the drag was keyed into the timeline.
+    /// </summary>
+    private async Task<bool> PromptIntegrateRigDragAsync(int[] targetIds, RigFollowState rigFollow)
+    {
+        int rigId = rigFollow.RestByRig.Keys.Single();
+        IReadOnlyDictionary<int, MotionPose> restBase = rigFollow.RestByRig[rigId];
+        Dictionary<int, string> jointNames = session.GetRigJoints(rigId)
+            .ToDictionary(joint => joint.GroupId, joint => joint.DisplayName);
+        int[] joints = targetIds.Where(jointNames.ContainsKey).Distinct().ToArray();
+        if (joints.Length == 0)
+            return false;
+        RigAnimateWindow? animateWindow = dialogs.GetRigAnimateWindow(rigId);
+        animateWindow?.StopPlaybackExternal();
+        Dictionary<int, MotionPose> snapshot = session.CaptureStudioPoses();
+        StudioState state = session.GetStudioState();
+        int fps = state.Settings.Fps;
+        (RigPoseTrack? track, _) = session.GetRigPoseTrack(rigId);
+        double scriptDuration = track?.DurationSeconds ?? 0.0;
+        double shotsDuration = state.Shots.Sum(static shot => Math.Max(0, shot.FrameCount)) / (double)fps;
+        double duration = Math.Max(Math.Max(scriptDuration, shotsDuration), 2.0);
+        double playhead = animateWindow != null
+            ? Math.Clamp(animateWindow.PlayheadTime, 0.0, duration)
+            : 0.0;
+        double from = playhead;
+        double to = Math.Min(playhead + 1.0, duration);
+        if (to <= from)
+        {
+            from = Math.Max(0.0, duration - 1.0);
+            to = duration;
+        }
+        RigActionResult? result = await dialogs.ShowRigActionDialog(new RigActionDialogModel(
+            rigId,
+            session.GetObjectState(rigId)?.Name ?? "Rig",
+            joints.Select(id => jointNames[id]).ToArray(),
+            joints,
+            snapshot,
+            restBase,
+            fps,
+            duration,
+            playhead,
+            track?.Keys.Select(key => key.TimeSeconds).ToArray() ?? Array.Empty<double>(),
+            session.GetScriptActions(),
+            from,
+            to));
+        if (result == null)
+        {
+            session.ApplyStudioPoses(snapshot);
+            return false;
+        }
+        pathText.Text = "Untitled composition (modified)";
+        animateWindow?.JumpToTime(result.FromSeconds);
+        statusText.Text = $"Keyed '{result.Name}' {result.FromSeconds:0.###}s–{result.ToSeconds:0.###}s ({result.TrackCount} tracks).";
+        return true;
+    }
+
     /// <summary>Cancels the active gizmo drag and discards its preview.</summary>
     public void CancelActiveDrag()
     {
@@ -790,6 +977,8 @@ internal sealed class ComposerTransformController
             session.CancelMeshElementMovePreview(current.SelectedId);
         else
         {
+            if (current.RigFollow != null)
+                session.ApplyStudioPoses(current.RigFollow.FollowerStarts);
             session.CancelPendingTransforms(current.Targets.Select(target => new PendingTransformEdit(
                 target.Id, target.StartPosition, target.StartRotation, target.StartScale)));
             selection.LoadInspectorFromSelection();

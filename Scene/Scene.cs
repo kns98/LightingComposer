@@ -284,6 +284,27 @@ public sealed class Scene
         return (tracks.Count, tracks.Sum(static track => track.Keys.Count));
     }
 
+    /// <summary>
+    /// Expands the embedded script against the given rest poses instead of the
+    /// live transforms, restoring the live poses after. Use when the viewport
+    /// is scrub-posed so expansion never bakes the preview pose as the rest.
+    /// </summary>
+    public (int TrackCount, int KeyCount) ExpandMotionScriptWithRest(IReadOnlyDictionary<int, MotionPose> rest)
+    {
+        if (rest == null) throw new ArgumentNullException(nameof(rest));
+        Dictionary<int, MotionPose> live = StudioPosing.Capture(this);
+        StudioPosing.ApplyPoses(this, rest);
+        try
+        {
+            return ExpandMotionScript();
+        }
+        finally
+        {
+            StudioPosing.ApplyPoses(this, live);
+            RebuildWorldGeometry();
+        }
+    }
+
     /// <summary>Begins a recursive scene object group. Nested calls attach completed children to the active parent.</summary>
     public SceneObjectGroup BeginGroup(string name, bool selectable = true)
     {

@@ -23,6 +23,7 @@ internal sealed class ComposerDialogController : IDisposable
     private AnimationStudioWindow? studioWindow;
     private CameraManagerWindow? cameraManagerWindow;
     private MotionScriptWindow? motionScriptWindow;
+    private readonly Dictionary<int, RigAnimateWindow> rigAnimateWindows = new();
 
     /// <summary>Creates a controller that owns the composer editor windows and the render settings dialog.</summary>
     public ComposerDialogController(Window owner, ComposerSceneSession session)
@@ -33,7 +34,7 @@ internal sealed class ComposerDialogController : IDisposable
 
     /// <summary>Returns the currently open editor dialog, if any.</summary>
     internal Window? ActiveDialog() =>
-        (Window?)primitiveParametersWindow ?? (Window?)materialEditorWindow ?? (Window?)lightEditorWindow ?? (Window?)studioWindow ?? (Window?)cameraManagerWindow ?? (Window?)motionScriptWindow;
+        (Window?)primitiveParametersWindow ?? (Window?)materialEditorWindow ?? (Window?)lightEditorWindow ?? (Window?)studioWindow ?? (Window?)cameraManagerWindow ?? (Window?)motionScriptWindow ?? rigAnimateWindows.Values.FirstOrDefault();
 
     /// <summary>Returns true when the primitive parameters window is open for the given object.</summary>
     public bool HasPrimitiveEditorFor(int objectId) => primitiveParametersWindow?.ObjectId == objectId;
@@ -388,6 +389,101 @@ internal sealed class ComposerDialogController : IDisposable
     public void InvalidateStudioPose()
     {
         studioWindow?.DropPoseSnapshot();
+    }
+
+    /// <summary>Returns the studio pre-scrub rest snapshot, if the timeline is posed.</summary>
+    public IReadOnlyDictionary<int, LightingShowcase.SceneGraph.MotionPose>? GetStudioRestPoses() =>
+        studioWindow?.GetRestSnapshot();
+
+    /// <summary>Opens the rig animate window for a rig, activating the open window when present.</summary>
+    public void OpenRigAnimateWindow(
+        int rigId,
+        string rigName,
+        Action markModified,
+        Action requestPreview,
+        Action? onClosed = null)
+    {
+        if (rigAnimateWindows.TryGetValue(rigId, out RigAnimateWindow? existing) && existing != null)
+        {
+            existing.Activate();
+            return;
+        }
+
+        RigAnimateWindow? dialog = null;
+        dialog = new RigAnimateWindow(
+            session,
+            rigId,
+            rigName,
+            markModified,
+            requestPreview,
+            GetStudioRestPoses(),
+            onClosed: () =>
+            {
+                if (dialog != null)
+                    rigAnimateWindows.Remove(rigId, out _);
+                session.SetRigAnimateOpen(rigId, false);
+                onClosed?.Invoke();
+            });
+        rigAnimateWindows[rigId] = dialog;
+        dialog.Show(owner);
+        session.SetRigAnimateOpen(rigId, true);
+    }
+
+    /// <summary>Returns true when the rig animate window is open for the given rig.</summary>
+    public bool IsRigAnimateOpenFor(int rigId) => rigAnimateWindows.ContainsKey(rigId);
+
+    /// <summary>Returns the rest poses of the open rig animate window, if any.</summary>
+    public IReadOnlyDictionary<int, LightingShowcase.SceneGraph.MotionPose>? GetRigAnimateRest(int rigId) =>
+        rigAnimateWindows.TryGetValue(rigId, out RigAnimateWindow? dialog) ? dialog.RestBase : null;
+
+    /// <summary>Returns the open rig animate window for a rig, if any.</summary>
+    internal RigAnimateWindow? GetRigAnimateWindow(int rigId) =>
+        rigAnimateWindows.TryGetValue(rigId, out RigAnimateWindow? dialog) ? dialog : null;
+
+    private readonly Dictionary<int, RigActionDialog> rigActionDialogs = new();
+
+    /// <summary>
+    /// Shows the action dialog for a rig drag. When the user drags again while
+    /// one is open, the open dialog refreshes to the latest drag and the newer
+    /// waiter is released with null; the earlier waiter stays pending.
+    /// Returns the accepted integration, or null.
+    /// </summary>
+    public Task<RigActionResult?> ShowRigActionDialog(RigActionDialogModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (rigActionDialogs.TryGetValue(model.RigId, out RigActionDialog? existing) && existing != null)
+        {
+            existing.RefreshDrag(model.TargetIds, model.JointNames, model.LiveSnapshot);
+            existing.Activate();
+            return Task.FromResult<RigActionResult?>(null);
+        }
+        RigActionDialog dialog = new(session, model);
+        rigActionDialogs[model.RigId] = dialog;
+        dialog.Closed += (_, _) => rigActionDialogs.Remove(model.RigId);
+        return dialog.ShowForResultAsync(owner);
+    }
+
+    /// <summary>Closes every open rig action dialog.</summary>
+    public void CloseRigActionDialogs()
+    {
+        RigActionDialog[] open = rigActionDialogs.Values.ToArray();
+        rigActionDialogs.Clear();
+        foreach (RigActionDialog dialog in open)
+        {
+            try { dialog.Close(); } catch { }
+        }
+    }
+
+    /// <summary>Closes every open rig animate window.</summary>
+    public void CloseRigAnimateWindows()
+    {
+        RigAnimateWindow[] open = rigAnimateWindows.Values.ToArray();
+        rigAnimateWindows.Clear();
+        foreach (RigAnimateWindow dialog in open)
+        {
+            session.SetRigAnimateOpen(dialog.RigId, false);
+            try { dialog.Close(); } catch { }
+        }
     }
 
     /// <summary>Closes the primitive parameters and material editor windows.</summary>

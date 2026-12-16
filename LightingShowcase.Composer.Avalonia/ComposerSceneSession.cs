@@ -1879,6 +1879,9 @@ internal sealed partial class ComposerSceneSession : IDisposable
                 DrawMultiSelectionMemberBounds(image, camera);
             }
 
+            if (!measuring && selectionMode == ComposerSelectionMode.Object && animateRigIds.Count > 0)
+                DrawRigJointDots(image, camera);
+
             if (!measuring && showLightMarkers)
                 ComposerOverlayRenderer.DrawLights(image, camera, scene.Lights, selectedLightIndex);
             if (!measuring && showCameraMarkers)
@@ -2047,6 +2050,33 @@ private static RenderImage RenderVulkanCompute(
             Aabb bounds = TransformMemberBoundsToWorld(group, group.GetWorldBounds(includeHidden: true));
             ComposerOverlayRenderer.DrawSelectionBounds(image, camera, bounds);
         }
+    }
+
+    /// <summary>Draws one dot per rig joint while their animate windows are open. The caller holds the scene gate.</summary>
+    private void DrawRigJointDots(RenderImage image, CameraDefinition camera)
+    {
+        ComposerOverlayRenderer.DrawRigJointDots(image, camera, CollectRigJointDots());
+    }
+
+    /// <summary>Collects pickable joint dots for open animate rigs. The caller holds the scene gate.</summary>
+    private List<RigJointGizmo> CollectRigJointDots()
+    {
+        List<RigJointGizmo> dots = new();
+        foreach (int rigId in animateRigIds)
+        {
+            SceneObjectGroup? rig = scene.GroupById(rigId);
+            if (rig == null || !MotionRig.IsRig(rig))
+                continue;
+            foreach (MotionRig.Joint joint in MotionRig.EnumerateJoints(rig))
+            {
+                if (!joint.Group.Visible || selectedObjectIds.Contains(joint.Group.Id))
+                    continue;
+                Aabb bounds = TransformMemberBoundsToWorld(
+                    joint.Group, joint.Group.GetWorldBounds(includeHidden: true));
+                dots.Add(new RigJointGizmo(joint.Group.Id, joint.JointPath == "root", bounds));
+            }
+        }
+        return dots;
     }
 
     /// <summary>Gets the selection bounds and triangles for rendering, composing the live world chain over the parent-space cache.</summary>

@@ -6,6 +6,8 @@
 // metadata directly without undo steps (keyframe capture and list edits are
 // additive); callers mark the document modified through their own callback.
 // -----------------------------------------------------------------------------
+using System.Globalization;
+using System.Text;
 using LightingShowcase.CameraSystem;
 using LightingShowcase.Math3D;
 using LightingShowcase.SceneGraph;
@@ -296,12 +298,129 @@ internal sealed partial class ComposerSceneSession
         }
     }
 
+    /// <summary>Returns the action ranges annotated in the embedded script.</summary>
+    public IReadOnlyList<PoseAction> GetScriptActions()
+    {
+        sceneGate.Wait();
+        try
+        {
+            return PoseAction.ReadAll(scene.MotionScript);
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Replaces the action annotations, splicing comment lines without touching
+    /// statements. Works on any script; tracks are unchanged. Seeds a minimal
+    /// skeleton when the scene has no script yet. Returns the new script text.
+    /// </summary>
+    public string SetScriptActions(IReadOnlyList<PoseAction> actions)
+    {
+        if (actions == null) throw new ArgumentNullException(nameof(actions));
+        foreach (PoseAction action in actions)
+        {
+            if (string.IsNullOrWhiteSpace(action.Name))
+                throw new ArgumentException("Action descriptions must not be blank.", nameof(actions));
+            if (!double.IsFinite(action.FromSeconds) || !double.IsFinite(action.ToSeconds) ||
+                action.FromSeconds < 0 || action.ToSeconds <= action.FromSeconds)
+                throw new ArgumentException($"Action '{action.Name}' needs a range with end after start.", nameof(actions));
+        }
+        sceneGate.Wait();
+        try
+        {
+            string current = scene.MotionScript ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(current) && actions.Count == 0)
+                return current;
+            if (string.IsNullOrWhiteSpace(current))
+            {
+                double duration = 2.0;
+                foreach (PoseAction action in actions)
+                    duration = Math.Max(duration, action.ToSeconds);
+                StringBuilder fresh = new();
+                fresh.AppendLine($"motion \"Studio\" duration {duration.ToString("R", CultureInfo.InvariantCulture)}s");
+                fresh.AppendLine();
+                fresh.AppendLine("cast");
+                fresh.AppendLine("end");
+                fresh.AppendLine();
+                AppendActionBlock(fresh, actions);
+                scene.MotionScript = fresh.ToString();
+                return scene.MotionScript;
+            }
+            List<string> lines = current.Split('\n').ToList();
+            lines.RemoveAll(static line => IsActionLine(line) || IsActionHeader(line));
+            List<string> block = new();
+            if (actions.Count > 0)
+            {
+                block.Add("# Named action ranges; the animate UI reads these back.");
+                foreach (PoseAction action in actions.OrderBy(static action => action.FromSeconds))
+                    block.Add(PoseAction.Emit(action.Name, action.FromSeconds, action.ToSeconds));
+                block.Add(string.Empty);
+            }
+            int anchor = lines.FindIndex(static line => line.Trim().TrimEnd('\r') == "end");
+            if (anchor < 0)
+                anchor = lines.FindIndex(static line =>
+                {
+                    string trimmed = line.Trim().TrimEnd('\r');
+                    return trimmed == "motion" || trimmed.StartsWith("motion ", StringComparison.Ordinal);
+                });
+            if (anchor < 0)
+                lines.InsertRange(0, block);
+            else
+                lines.InsertRange(anchor + 1, block);
+            scene.MotionScript = string.Join("\n", lines);
+            return scene.MotionScript;
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    private static void AppendActionBlock(StringBuilder text, IReadOnlyList<PoseAction> actions)
+    {
+        if (actions.Count == 0)
+            return;
+        text.AppendLine("# Named action ranges; the animate UI reads these back.");
+        foreach (PoseAction action in actions.OrderBy(static action => action.FromSeconds))
+            text.AppendLine(PoseAction.Emit(action.Name, action.FromSeconds, action.ToSeconds));
+        text.AppendLine();
+    }
+
+    private static bool IsActionLine(string line)
+    {
+        string rest = CommentBody(line);
+        return rest.StartsWith("@action", StringComparison.Ordinal) &&
+            (rest.Length == "@action".Length || char.IsWhiteSpace(rest["@action".Length]));
+    }
+
+    private static bool IsActionHeader(string line) =>
+        line.Trim().TrimEnd('\r') == "# Named action ranges; the animate UI reads these back.";
+
+    private static string CommentBody(string line)
+    {
+        string trimmed = line.TrimStart();
+        if (!trimmed.StartsWith("#", StringComparison.Ordinal))
+            return string.Empty;
+        return trimmed.Substring(1).TrimStart();
+    }
+
     /// <summary>
     /// Atomically stores the script and expands it into motion tracks, replacing them.
     /// Empty text clears the script and keeps the current tracks. Returns track
     /// and key counts; throws MotionScriptException without touching the scene on failure.
     /// </summary>
-    public (int TrackCount, int KeyCount, bool Cleared) ApplyMotionScript(string text)
+    public (int TrackCount, int KeyCount, bool Cleared) ApplyMotionScript(string text) =>
+        ApplyMotionScript(text, restPoses: null);
+
+    /// <summary>
+    /// Stores and expands the script against the given rest poses instead of the
+    /// live transforms, restoring the live poses after. Pass the studio scrub
+    /// snapshot when one exists so expansion never bakes the preview pose.
+    /// </summary>
+    public (int TrackCount, int KeyCount, bool Cleared) ApplyMotionScript(string text, IReadOnlyDictionary<int, MotionPose>? restPoses)
     {
         string script = text ?? string.Empty;
         if (string.IsNullOrWhiteSpace(script))
@@ -321,11 +440,223 @@ internal sealed partial class ComposerSceneSession
         sceneGate.Wait();
         try
         {
-            List<MotionTrack> tracks = MotionScriptExpander.Expand(program, scene, scene.MovieSettings.Fps);
-            scene.MotionScript = script;
-            scene.MotionTracks.Clear();
-            scene.MotionTracks.AddRange(tracks);
-            return (tracks.Count, tracks.Sum(static track => track.Keys.Count), false);
+            if (restPoses == null)
+            {
+                List<MotionTrack> tracks = MotionScriptExpander.Expand(program, scene, scene.MovieSettings.Fps);
+                scene.MotionScript = script;
+                scene.MotionTracks.Clear();
+                scene.MotionTracks.AddRange(tracks);
+                return (tracks.Count, tracks.Sum(static track => track.Keys.Count), false);
+            }
+            Dictionary<int, MotionPose> live = StudioPosing.Capture(scene);
+            StudioPosing.ApplyPoses(scene, restPoses);
+            try
+            {
+                List<MotionTrack> tracks = MotionScriptExpander.Expand(program, scene, scene.MovieSettings.Fps);
+                scene.MotionScript = script;
+                scene.MotionTracks.Clear();
+                scene.MotionTracks.AddRange(tracks);
+                return (tracks.Count, tracks.Sum(static track => track.Keys.Count), false);
+            }
+            finally
+            {
+                StudioPosing.ApplyPoses(scene, live);
+                scene.RebuildWorldGeometry();
+                RebuildSelectionOverlayCache();
+            }
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>Returns every animatable object id and name, alphabetically.</summary>
+    public IReadOnlyList<(int Id, string Name)> GetMotionObjects()
+    {
+        sceneGate.Wait();
+        try
+        {
+            return scene.ObjectGroups.SelectMany(static group => group.SelfAndDescendants())
+                .Select(static group => (group.Id, group.Name))
+                .OrderBy(static entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(static entry => entry.Id)
+                .ToArray();
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>Returns the live pose of one object, or null when it is missing.</summary>
+    public MotionPose? GetGroupPose(int objectId)
+    {
+        sceneGate.Wait();
+        try
+        {
+            SceneObjectGroup? group = scene.GroupById(objectId);
+            return group == null ? null : new MotionPose(group.Position, group.Rotation, group.Scale);
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>Returns whether the embedded script holds flat manual keys, with a reason when not.</summary>
+    public (bool IsFlat, string? Reason) GetMotionScriptFlatState()
+    {
+        sceneGate.Wait();
+        try
+        {
+            if (string.IsNullOrWhiteSpace(scene.MotionScript))
+                return (true, null);
+            try
+            {
+                MotionScriptProgram program = MotionScriptParser.Parse(scene.MotionScript);
+                bool flat = MotionScriptManual.IsFlat(program, out string? reason);
+                return (flat, reason);
+            }
+            catch (MotionScriptException ex)
+            {
+                return (false, ex.Message);
+            }
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>Returns the flat manual keys for one object, or the reason they are unavailable.</summary>
+    public (bool IsFlat, string? Reason, string? Alias, IReadOnlyList<ManualKeyInfo> Keys) GetManualKeys(int objectId)
+    {
+        sceneGate.Wait();
+        try
+        {
+            SceneObjectGroup? group = scene.GroupById(objectId);
+            if (group == null)
+                return (true, null, null, Array.Empty<ManualKeyInfo>());
+            if (string.IsNullOrWhiteSpace(scene.MotionScript))
+                return (true, null, null, Array.Empty<ManualKeyInfo>());
+            MotionScriptProgram program;
+            try
+            {
+                program = MotionScriptParser.Parse(scene.MotionScript);
+            }
+            catch (MotionScriptException ex)
+            {
+                return (false, ex.Message, null, Array.Empty<ManualKeyInfo>());
+            }
+            if (!MotionScriptManual.IsFlat(program, out string? reason))
+                return (false, reason, null, Array.Empty<ManualKeyInfo>());
+            if (!MotionScriptManual.TryRead(scene, scene.MotionScript, out ManualFlatScript? flat, out _) || flat == null)
+                return (false, "The script could not be read as flat keys.", null, Array.Empty<ManualKeyInfo>());
+            ManualTargetKeys? target = flat.Targets.FirstOrDefault(candidate => candidate.SceneName == group.Name);
+            if (target == null)
+                return (true, null, null, Array.Empty<ManualKeyInfo>());
+            return (true, null, target.Alias, MotionScriptManual.KeyInfos(target));
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Captures the live pose of one object as flat keys at the given time,
+    /// regenerating the script and expanding it. Throws MotionScriptException
+    /// when the script is not flat (flatten first) or the edit is invalid.
+    /// </summary>
+    public (string Script, int TrackCount, int KeyCount, int PrunedCast) CaptureManualKey(
+        int objectId,
+        double timeSeconds,
+        IReadOnlyDictionary<int, MotionPose>? restPoses)
+    {
+        if (timeSeconds < 0 || !double.IsFinite(timeSeconds))
+            throw new ArgumentOutOfRangeException(nameof(timeSeconds));
+        sceneGate.Wait();
+        try
+        {
+            SceneObjectGroup? group = scene.GroupById(objectId)
+                ?? throw new ArgumentException("The selected object no longer exists.", nameof(objectId));
+            SceneObjectGroup? enclosingRig = MotionRig.EnclosingRig(group);
+            if (enclosingRig != null)
+                throw new MotionScriptException(0,
+                    $"'{group.Name}' is part of the rig '{enclosingRig.Name}'; pose it in Animate… (right-click the rig).");
+            ManualFlatScript flat = string.IsNullOrWhiteSpace(scene.MotionScript)
+                ? MotionScriptManual.Empty("Studio")
+                : MotionScriptManual.ReadFlat(scene, scene.MotionScript, restPoses);
+            MotionPose live = new(group.Position, group.Rotation, group.Scale);
+            MotionPose rest = restPoses != null && restPoses.TryGetValue(objectId, out MotionPose? snapshot) && snapshot != null
+                ? snapshot
+                : live;
+            MotionScriptManual.Capture(flat, group, rest, timeSeconds, live, scene.MovieSettings.Fps);
+            int pruned = MotionScriptManual.PruneMissingGroups(flat, scene);
+            scene.MotionScript = MotionScriptManual.Emit(scene, flat, restPoses);
+            (int tracks, int keys) = restPoses == null
+                ? scene.ExpandMotionScript()
+                : scene.ExpandMotionScriptWithRest(restPoses);
+            RebuildSelectionOverlayCache();
+            return (scene.MotionScript, tracks, keys, pruned);
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Deletes the flat keys of one object at the given time, regenerating the
+    /// script and expanding it. Throws MotionScriptException when no key exists there.
+    /// </summary>
+    public (string Script, int TrackCount, int KeyCount) DeleteManualKey(
+        int objectId,
+        double timeSeconds,
+        IReadOnlyDictionary<int, MotionPose>? restPoses)
+    {
+        sceneGate.Wait();
+        try
+        {
+            SceneObjectGroup? group = scene.GroupById(objectId)
+                ?? throw new ArgumentException("The selected object no longer exists.", nameof(objectId));
+            if (string.IsNullOrWhiteSpace(scene.MotionScript))
+                throw new MotionScriptException(0, "There are no manual keys to delete.");
+            ManualFlatScript flat = MotionScriptManual.ReadFlat(scene, scene.MotionScript, restPoses);
+            ManualTargetKeys? target = flat.Targets.FirstOrDefault(candidate => candidate.SceneName == group.Name);
+            if (target == null || !MotionScriptManual.Delete(flat, target.Alias, timeSeconds))
+                throw new MotionScriptException(0, "There is no key at that time for the selected object.");
+            scene.MotionScript = MotionScriptManual.Emit(scene, flat, restPoses);
+            (int tracks, int keys) = restPoses == null
+                ? scene.ExpandMotionScript()
+                : scene.ExpandMotionScriptWithRest(restPoses);
+            RebuildSelectionOverlayCache();
+            return (scene.MotionScript, tracks, keys);
+        }
+        finally
+        {
+            sceneGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Flattens the current tracks into editable flat script text and expands it.
+    /// Throws InvalidOperationException when no keyframes exist. Pass rest poses
+    /// when the live scene is scrub-posed so rest elision stays correct.
+    /// </summary>
+    public (string Script, int TrackCount, int KeyCount) FlattenMotionScript(IReadOnlyDictionary<int, MotionPose>? restPoses = null)
+    {
+        sceneGate.Wait();
+        try
+        {
+            scene.PruneMotionTracks();
+            scene.MotionScript = MotionScriptManual.FlattenTracks(scene, scene.MovieSettings.Fps, restPoses);
+            (int tracks, int keys) = restPoses == null
+                ? scene.ExpandMotionScript()
+                : scene.ExpandMotionScriptWithRest(restPoses);
+            RebuildSelectionOverlayCache();
+            return (scene.MotionScript, tracks, keys);
         }
         finally
         {

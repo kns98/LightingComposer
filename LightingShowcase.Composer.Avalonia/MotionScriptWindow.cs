@@ -20,6 +20,7 @@ internal sealed class MotionScriptWindow : Window
     private readonly Action markModified;
     private readonly TextBox scriptBox;
     private readonly TextBlock statusText;
+    private string loadedText;
 
     /// <summary>Creates a modeless motion script editor bound to the session.</summary>
     public MotionScriptWindow(
@@ -55,7 +56,17 @@ internal sealed class MotionScriptWindow : Window
 
         Content = BuildContent();
         scriptBox.Text = session.GetMotionScript();
+        loadedText = scriptBox.Text;
         UpdateStatus();
+        Activated += (_, _) =>
+        {
+            if (scriptBox.Text == loadedText)
+            {
+                scriptBox.Text = session.GetMotionScript();
+                loadedText = scriptBox.Text;
+                UpdateStatus();
+            }
+        };
         Closed += (_, _) => onClosed();
     }
 
@@ -116,6 +127,7 @@ internal sealed class MotionScriptWindow : Window
         try
         {
             (int tracks, int keys, _) = session.ApplyMotionScript(scriptBox.Text ?? string.Empty);
+            loadedText = scriptBox.Text ?? string.Empty;
             markModified();
             ShowStatus($"Applied: {tracks} tracks, {keys:N0} keys.", failed: false);
         }
@@ -132,6 +144,7 @@ internal sealed class MotionScriptWindow : Window
         {
             (int tracks, _, _) = session.ApplyMotionScript(string.Empty);
             scriptBox.Text = string.Empty;
+            loadedText = string.Empty;
             markModified();
             ShowStatus($"Script cleared; {tracks} tracks kept.", failed: false);
         }

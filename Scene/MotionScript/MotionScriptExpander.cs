@@ -194,7 +194,7 @@ public static class MotionScriptExpander
                 return rig.Root;
             if (!rig.Members.TryGetValue(key, out SceneObjectGroup? member) || member == null)
             {
-                member = FindRigMember(rig.Root, path);
+                member = MotionRig.TryFindMember(rig.Root, path);
                 if (member == null)
                 {
                     string children = string.Join(", ", rig.Root.SelfAndDescendants().Skip(1).Select(g => "'" + g.Name + "'"));
@@ -204,26 +204,6 @@ public static class MotionScriptExpander
             }
             return member;
         }
-
-        private static SceneObjectGroup? FindRigMember(SceneObjectGroup rig, IReadOnlyList<string> path)
-        {
-            // Path shape was validated by the parser: root or near|far . part.
-            string wanted = path.Count == 2
-                ? rig.Name
-                : (path[1].Equals("near", StringComparison.OrdinalIgnoreCase) ? "Near " : "Far ") + PartDisplayName(path[2]);
-            return rig.SelfAndDescendants().FirstOrDefault(g => g.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase));
-        }
-
-        private static string PartDisplayName(string part) => part.ToLowerInvariant() switch
-        {
-            "thigh" => "thigh",
-            "shin" => "shin",
-            "boot" => "boot",
-            "upperarm" => "upper arm",
-            "forearm" => "forearm",
-            "hand" => "hand",
-            _ => part
-        };
 
         private void ValidateOverlaps()
         {
@@ -343,10 +323,10 @@ public static class MotionScriptExpander
         {
             foreach (ResolvedRig rig in rigs.Values)
             {
-                foreach (string side in new[] { "near", "far" })
+                foreach (string side in MotionRig.Sides)
                 {
-                    SolveChain(sampled, rig, side, new[] { "thigh", "shin", "boot" });
-                    SolveChain(sampled, rig, side, new[] { "upperarm", "forearm", "hand" });
+                    SolveChain(sampled, rig, side, MotionRig.LegParts);
+                    SolveChain(sampled, rig, side, MotionRig.ArmParts);
                 }
             }
         }
@@ -355,85 +335,58 @@ public static class MotionScriptExpander
         {
             SceneObjectGroup?[] groups = parts
                 .Select(part => rig.Root.SelfAndDescendants().FirstOrDefault(g =>
-                    g.Name.Equals((side == "near" ? "Near " : "Far ") + PartDisplayName(part), StringComparison.OrdinalIgnoreCase)))
+                    g.Name.Equals((side == "near" ? "Near " : "Far ") + MotionRig.PartDisplayName(part), StringComparison.OrdinalIgnoreCase)))
                 .ToArray();
             if (groups.Any(g => g == null))
                 return;
             if (!groups.Any(g => sampled.ContainsKey(g!.Id)))
                 return;
 
-            Vec3[] restDirs = new Vec3[3];
-            double[] lengths = new double[3];
-            Vec3[] restRots = new Vec3[3];
-            Vec3[] restScales = new Vec3[3];
-            for (int i = 0; i < 3; i++)
-            {
-                SceneObjectGroup group = groups[i]!;
-                restRots[i] = group.Rotation;
-                restScales[i] = group.Scale;
-                lengths[i] = group.Scale.Y;
-                restDirs[i] = TransformConverter.RotateEuler(new Vec3(0, 1, 0), group.Rotation);
-            }
-            // Pin signs from rest geometry: the base joint (hip/shoulder) is the end
-            // of segment 0 farther from segment 1; each child pins the end nearer
-            // its parent joint. This holds for any rest orientation.
-            Vec3 center0Rest = groups[0]!.Position;
-            Vec3 center1Rest = groups[1]!.Position;
-            Vec3 end0A = center0Rest + restDirs[0] * (lengths[0] / 2.0);
-            Vec3 end0B = center0Rest - restDirs[0] * (lengths[0] / 2.0);
-            double sign0 = (end0A - center1Rest).Length() >= (end0B - center1Rest).Length() ? 1.0 : -1.0;
-            Vec3 joint0 = center0Rest + restDirs[0] * (sign0 * lengths[0] / 2.0);
-            Vec3 joint1Rest = joint0 - restDirs[0] * (sign0 * lengths[0]);
-            Vec3 end1A = center1Rest + restDirs[1] * (lengths[1] / 2.0);
-            Vec3 end1B = center1Rest - restDirs[1] * (lengths[1] / 2.0);
-            double sign1 = (end1A - joint1Rest).Length() <= (end1B - joint1Rest).Length() ? 1.0 : -1.0;
-            Vec3 joint2Rest = joint1Rest - restDirs[1] * (sign1 * lengths[1]);
-            // End-effector offset in the segment's own local frame, so per-frame
-            // orientation applies exactly with no euler arithmetic.
-            Vec3 localEndOffset = TransformConverter.RotateEulerInverse(groups[2]!.Position - joint2Rest, restRots[2]);
-
+            MotionFk.Chain chain = MotionFk.Build(
+                groups[0]!.Id, groups[1]!.Id, groups[2]!.Id,
+                PoseOf(groups[0]!), PoseOf(groups[1]!), PoseOf(groups[2]!));
             for (int frame = 0; frame < frameCount; frame++)
             {
-                Vec3[] rots = new Vec3[3];
-                double[] lengthScale = new double[3];
-                for (int i = 0; i < 3; i++)
+                Vec3 rot0 = chain.RestRot0;
+                Vec3 rot1 = chain.RestRot1;
+                Vec3 rot2 = chain.RestRot2;
+                Vec3 scale0 = chain.RestScale0;
+                Vec3 scale1 = chain.RestScale1;
+                Vec3 scale2 = chain.RestScale2;
+                double lengthScale0 = 1.0;
+                double lengthScale1 = 1.0;
+                double lengthScale2 = 1.0;
+                if (sampled.TryGetValue(groups[0]!.Id, out MotionPose[]? poses0) && poses0 != null)
                 {
-                    SceneObjectGroup group = groups[i]!;
-                    rots[i] = restRots[i];
-                    lengthScale[i] = 1.0;
-                    if (sampled.TryGetValue(group.Id, out MotionPose[]? poses) && poses != null)
-                    {
-                        rots[i] = poses[frame].Rotation;
-                        double restLength = Math.Abs(restScales[i].Y) < 1e-9 ? 1.0 : restScales[i].Y;
-                        lengthScale[i] = poses[frame].Scale.Y / restLength;
-                        if (!double.IsFinite(lengthScale[i]))
-                            lengthScale[i] = 1.0;
-                    }
+                    rot0 = poses0[frame].Rotation;
+                    scale0 = poses0[frame].Scale;
+                    lengthScale0 = MotionFk.LengthScale(scale0.Y, chain.RestScale0.Y);
                 }
-                // Segment directions come straight from sampled local orientation,
-                // exactly as the renderer will draw them.
-                Vec3 up = new(0, 1, 0);
-                Vec3 dir0 = TransformConverter.RotateEuler(up, rots[0]);
-                double len0 = lengths[0] * lengthScale[0];
-                Vec3 center0 = joint0 - dir0 * (sign0 * len0 / 2.0);
-                Vec3 joint1 = joint0 - dir0 * (sign0 * len0);
-
-                Vec3 dir1 = TransformConverter.RotateEuler(up, rots[1]);
-                double len1 = lengths[1] * lengthScale[1];
-                Vec3 center1 = joint1 - dir1 * (sign1 * len1 / 2.0);
-                Vec3 joint2 = joint1 - dir1 * (sign1 * len1);
-
-                Vec3 dir2 = TransformConverter.RotateEuler(up, rots[2]);
-                double len2 = lengths[2] * lengthScale[2];
-                Vec3 center2 = joint2 + TransformConverter.RotateEuler(localEndOffset, rots[2]);
-
-                WriteSegment(sampled, groups[0]!, frame, center0, dir0, len0, restScales[0]);
-                WriteSegment(sampled, groups[1]!, frame, center1, dir1, len1, restScales[1]);
-                WriteSegment(sampled, groups[2]!, frame, center2, dir2, len2, restScales[2]);
+                if (sampled.TryGetValue(groups[1]!.Id, out MotionPose[]? poses1) && poses1 != null)
+                {
+                    rot1 = poses1[frame].Rotation;
+                    scale1 = poses1[frame].Scale;
+                    lengthScale1 = MotionFk.LengthScale(scale1.Y, chain.RestScale1.Y);
+                }
+                if (sampled.TryGetValue(groups[2]!.Id, out MotionPose[]? poses2) && poses2 != null)
+                {
+                    rot2 = poses2[frame].Rotation;
+                    scale2 = poses2[frame].Scale;
+                    lengthScale2 = MotionFk.LengthScale(scale2.Y, chain.RestScale2.Y);
+                }
+                (MotionPose solved0, MotionPose solved1, MotionPose solved2) = MotionFk.Solve(
+                    chain, rot0, rot1, rot2, scale0, scale1, scale2,
+                    lengthScale0, lengthScale1, lengthScale2);
+                WriteSolvedPose(sampled, groups[0]!, frame, solved0);
+                WriteSolvedPose(sampled, groups[1]!, frame, solved1);
+                WriteSolvedPose(sampled, groups[2]!, frame, solved2);
             }
         }
 
-        private void WriteSegment(Dictionary<int, MotionPose[]> sampled, SceneObjectGroup group, int frame, Vec3 center, Vec3 direction, double length, Vec3 restScale)
+        private static MotionPose PoseOf(SceneObjectGroup group) =>
+            new(group.Position, group.Rotation, group.Scale);
+
+        private void WriteSolvedPose(Dictionary<int, MotionPose[]> sampled, SceneObjectGroup group, int frame, MotionPose pose)
         {
             if (!sampled.TryGetValue(group.Id, out MotionPose[]? poses) || poses == null)
             {
@@ -442,16 +395,7 @@ public static class MotionScriptExpander
                     poses[i] = new MotionPose(group.Position, group.Rotation, group.Scale);
                 sampled[group.Id] = poses;
             }
-            Vec3 rotation = poses[frame].Rotation;
-            if (direction.Length() > 1e-9)
-            {
-                Vec3 unit = direction / direction.Length();
-                double xy = Math.Sqrt(unit.X * unit.X + unit.Y * unit.Y);
-                rotation = new Vec3(Math.Atan2(unit.Z, xy), 0, Math.Atan2(-unit.X, unit.Y));
-            }
-            // Local Y spans one unit of geometry, so Y scale equals segment length.
-            Vec3 scale = new(poses[frame].Scale.X, length, poses[frame].Scale.Z);
-            poses[frame] = new MotionPose(center, rotation, scale);
+            poses[frame] = pose;
         }
 
         private List<MotionTrack> BuildTracks(Dictionary<int, MotionPose[]> sampled)

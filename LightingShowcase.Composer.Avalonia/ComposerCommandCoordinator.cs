@@ -81,6 +81,8 @@ internal sealed class ComposerCommandCoordinator
     {
         dialogs.CloseEditors();
         dialogs.CloseStudioWindows();
+        dialogs.CloseRigAnimateWindows();
+        dialogs.CloseRigActionDialogs();
         renderer.CancelCurrentRender();
         setBusy(true, "Creating a new composition…");
         try
@@ -140,6 +142,8 @@ internal sealed class ComposerCommandCoordinator
     {
         dialogs.CloseEditors();
         dialogs.CloseStudioWindows();
+        dialogs.CloseRigAnimateWindows();
+        dialogs.CloseRigActionDialogs();
         renderer.CancelCurrentRender();
         setBusy(true, $"Loading {Path.GetFileName(path)}…");
         try

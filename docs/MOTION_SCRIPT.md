@@ -5,12 +5,67 @@ A script embeds in the scene file (`.lscene` v17+) as its motion source of
 truth; loading and the script editor expand it into `MotionTrack` keys at
 the movie frame rate. Frontend tools generate this text instead of raw keys.
 
-Open the editor in **Render → Motion script…**. **Apply** parses and expands
+Open the editor in **Render → Motion script…**, or edit the same text in
+the Animation Studio timeline. **Apply** parses and expands
 the text, replacing every track; **Clear** drops the script and keeps the
 current tracks. Scenes without a script keep whatever tracks they have.
 Legacy hand-keyed scenes convert headless with
 `LightingShowcase.Composer convert-motion <scene.lscene>`, which embeds the
 generated script plus a `.motion` sidecar in place.
+
+## Manual keyframes
+
+The Studio captures viewport poses as flat `to` anchors: no subs, calls,
+or `by` layers, so the generated text stays readable. Capturing inserts one
+anchor per channel (move, rotate, scale) at the playhead and re-emits the
+script; deleting a key removes its anchors and re-chains the neighbors.
+Scripts that use subroutines or `by` layers must be **Flatten**ed before
+manual editing, which approximates the sampled motion as plain anchors
+(within about a centimeter and half a degree per key span) and discards
+the subroutines.
+
+Rig parts are posed in the Animate window instead (right-click the rig in
+the object tree, or **Object → Animate…**): every joint shows a viewport
+dot — click one to reveal its gizmo, then drag the rings to rotate that
+joint. Limbs stay connected through FK follow, dragging the root carries
+the whole figure, and motion previews live while dragging. Releasing a drag
+pops up a dialog: describe the move and drag its start and end on the
+timeline, and the dragged joints are keyed from their timeline pose at the
+start to the dragged pose at the end, with the action recorded in the
+script. Play back to see it. Scrub or play the window timeline any time,
+and **Set key** captures the full live pose at the playhead into a named
+pose key. No numbers to type: the window only
+reads out the current angles. Rig keys anchor root position plus joint
+rotations; limb positions stay FK-solved. Drags stay transient until keyed,
+and closing the window restores the opening pose. **Flatten** binds rigs as
+`rig` cast entries with rotation-only limb anchors, so flattened
+choreography reopens in the Animate window.
+
+## Pose markers
+
+UI-generated scripts carry `# @pose` comment markers, one per key time:
+
+```
+# @pose t=3 name="Arms up"
+rotate athlete.near.upperarm to (0,0,360deg) from 0s to 3s
+```
+
+Markers carry the key name; anchors carry the values, so keys survive
+even when markers are edited away. Times always derive from the anchors,
+names only from markers.
+
+Named action ranges annotate the timeline above the keys:
+
+```
+# @action name="Walk" from=1 to=3
+```
+
+Give each new action a description in the Animate window — drag its start
+and end handles right on the timeline, or capture the ends from the
+playhead — so the block can be found by searching the script. Actions are
+pure comments: they never change tracks, survive key edits and flattening,
+and can annotate sub-based scripts too. Keys falling inside a range are
+shown with its name in the window and on the timeline.
 
 The sample film is authored this way: see
 `models/FootBall/FootBall.motion` next to its scene.

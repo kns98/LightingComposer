@@ -220,6 +220,59 @@ internal static class ComposerOverlayRenderer
         return cameraId >= 0;
     }
 
+    /// <summary>Draws one dot per rig joint while its animate window is open.</summary>
+    public static void DrawRigJointDots(
+        RenderImage image,
+        CameraDefinition camera,
+        IReadOnlyList<RigJointGizmo> dots)
+    {
+        if (image == null) throw new ArgumentNullException(nameof(image));
+        if (camera == null) throw new ArgumentNullException(nameof(camera));
+        if (dots == null) throw new ArgumentNullException(nameof(dots));
+
+        const uint dotColor = 0xffff7d28u;
+        foreach (RigJointGizmo dot in dots)
+        {
+            Vec3 center = (dot.Bounds.Min + dot.Bounds.Max) * 0.5;
+            if (!TryProject(center, camera, image.Width, image.Height, out ProjectedPoint projected))
+                continue;
+            int cx = (int)Math.Round(projected.X);
+            int cy = (int)Math.Round(projected.Y);
+            DrawCircleOutline(image, projected.X, projected.Y, 7, 0xfff0f0f0u, 1);
+            DrawDisc(image, cx, cy, 4, dotColor);
+            DrawDisc(image, cx, cy, 1, 0xffffffffu);
+        }
+    }
+
+    /// <summary>Returns the nearest rig joint dot under an image-space pointer.</summary>
+    public static bool TryPickRigJointDot(
+        IReadOnlyList<RigJointGizmo> dots,
+        CameraDefinition camera,
+        int width,
+        int height,
+        double imageX,
+        double imageY,
+        out int groupId)
+    {
+        groupId = -1;
+        double bestDistance = 12.0;
+        double bestDepth = double.PositiveInfinity;
+        foreach (RigJointGizmo dot in dots)
+        {
+            Vec3 center = (dot.Bounds.Min + dot.Bounds.Max) * 0.5;
+            if (!TryProject(center, camera, width, height, out ProjectedPoint projected))
+                continue;
+            double distance = Distance(imageX, imageY, projected.X, projected.Y);
+            if (distance < bestDistance || (Math.Abs(distance - bestDistance) < 0.5 && projected.Depth < bestDepth))
+            {
+                bestDistance = distance;
+                bestDepth = projected.Depth;
+                groupId = dot.GroupId;
+            }
+        }
+        return groupId >= 0;
+    }
+
     /// <summary>Draws an editor marker for one studio camera with its view-direction tick.</summary>
     private static void DrawCameraMarker(
         RenderImage image,

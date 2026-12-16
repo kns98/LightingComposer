@@ -35,10 +35,16 @@ internal sealed class AnimationStudioWindow : Window
         public override string ToString() => Label;
     }
 
-    private sealed record KeyframeChoice(MotionKeyframe Key)
+    private sealed record MotionObjectChoice(int Id, string Name)
     {
-        /// <summary>Returns the keyframe label for list display.</summary>
-        public override string ToString() => $"Frame {Key.Frame}";
+        /// <summary>Returns the object name for list display.</summary>
+        public override string ToString() => Name;
+    }
+
+    private sealed record ManualKeyChoice(ManualKeyInfo Key, int Fps)
+    {
+        /// <summary>Returns the key time and frame for list display.</summary>
+        public override string ToString() => $"{Key.TimeSeconds:0.###}s (f{(int)Math.Round(Key.TimeSeconds * Fps)})";
     }
 
     private readonly ComposerSceneSession session;
@@ -73,11 +79,24 @@ internal sealed class AnimationStudioWindow : Window
     private readonly ProgressBar progressBar;
     private readonly TextBlock statusText;
     private readonly StackPanel mainPanel;
+    private readonly ComboBox motionObjectBox;
+    private readonly ListBox motionKeyList;
+    private readonly TextBlock motionKeyDetail;
+    private readonly Button captureKeyButton;
+    private readonly Button deleteKeyButton;
+    private readonly Button flattenButton;
+    private readonly TextBlock motionStatus;
+    private readonly TextBox scriptBox;
+    private readonly Button applyScriptButton;
+    private readonly Button reloadScriptButton;
+    private readonly TextBlock scriptStatus;
 
     private StudioState state;
     private int scrubFrame;
     private bool syncingScrub;
     private bool settingsLoaded;
+    private string lastSceneScript = string.Empty;
+    private bool flattenArmed;
     private readonly DispatcherTimer playTimer;
     private readonly Stopwatch playbackClock = new();
     private int playbackStartFrame;
@@ -108,10 +127,10 @@ internal sealed class AnimationStudioWindow : Window
         this.onClosed = onClosed ?? (() => { });
 
         Title = "Animation Studio";
-        Width = 540;
-        Height = 780;
-        MinWidth = 440;
-        MinHeight = 560;
+        Width = 560;
+        Height = 940;
+        MinWidth = 460;
+        MinHeight = 640;
         CanResize = true;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
@@ -163,6 +182,28 @@ internal sealed class AnimationStudioWindow : Window
         progressBar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 14, HorizontalAlignment = HorizontalAlignment.Stretch };
         statusText = new TextBlock { Name = "StudioExportStatus", TextWrapping = TextWrapping.Wrap, Opacity = 0.76, FontSize = 12 };
         mainPanel = new StackPanel { Spacing = 12 };
+        motionObjectBox = new ComboBox { Name = "StudioMotionObject", MinWidth = 200 };
+        motionKeyList = new ListBox { Name = "StudioMotionKeys", MinHeight = 60, MaxHeight = 120 };
+        motionKeyDetail = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.72, FontSize = 12 };
+        captureKeyButton = Tip(NewButton("Capture key"), "Captures the live viewport pose as keys at the playhead.");
+        deleteKeyButton = Tip(NewButton("Delete key"), "Deletes the selected key.");
+        flattenButton = Tip(NewButton("Flatten"), "Converts scripted motion into editable plain keys.");
+        motionStatus = new TextBlock { Name = "StudioMotionStatus", TextWrapping = TextWrapping.Wrap, Opacity = 0.76, FontSize = 12 };
+        scriptBox = new TextBox
+        {
+            Name = "StudioMotionScript",
+            AcceptsReturn = true,
+            AcceptsTab = true,
+            TextWrapping = TextWrapping.NoWrap,
+            FontFamily = new FontFamily("Cascadia Code,Consolas,Menlo,monospace"),
+            FontSize = 12,
+            Height = 200
+        };
+        ScrollViewer.SetVerticalScrollBarVisibility(scriptBox, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+        ScrollViewer.SetHorizontalScrollBarVisibility(scriptBox, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+        applyScriptButton = Tip(NewButton("Apply"), "Parses the script above and expands it into motion tracks.");
+        reloadScriptButton = Tip(NewButton("Reload"), "Reloads the script from the scene, discarding edits above.");
+        scriptStatus = new TextBlock { Name = "StudioScriptStatus", TextWrapping = TextWrapping.Wrap, Opacity = 0.76, FontSize = 12 };
 
         playTimer = new DispatcherTimer();
         playTimer.Tick += (_, _) => AdvancePlayback();
@@ -276,19 +317,51 @@ internal sealed class AnimationStudioWindow : Window
         });
 
         mainPanel.Children.Add(Heading("Object motion"));
-        Grid motionRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        motionRow.Children.Add(new TextBlock
+        mainPanel.Children.Add(new TextBlock
         {
-            Text = "Motion is keyframed per object across the whole timeline.",
+            Text = "Scrub to a time, pose the object in the viewport, then capture. Keys regenerate the script below.",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.72,
+            FontSize = 12
+        });
+        Grid motionObjectRow = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+        motionObjectRow.Children.Add(new TextBlock { Text = "Object", VerticalAlignment = VerticalAlignment.Center });
+        motionObjectBox.SelectionChanged += (_, _) => RefreshMotionKeys();
+        motionObjectRow.Children.Add(motionObjectBox);
+        Grid.SetColumn(motionObjectBox, 1);
+        mainPanel.Children.Add(motionObjectRow);
+        motionKeyList.SelectionChanged += (_, _) => UpdateKeyDetail();
+        mainPanel.Children.Add(motionKeyList);
+        mainPanel.Children.Add(motionKeyDetail);
+        captureKeyButton.Click += (_, _) => CaptureManualKey();
+        deleteKeyButton.Click += (_, _) => DeleteManualKey();
+        flattenButton.Click += (_, _) => FlattenMotion();
+        Grid motionButtonRow = ButtonRow();
+        AddRowButtons(motionButtonRow, captureKeyButton, deleteKeyButton, flattenButton);
+        mainPanel.Children.Add(motionButtonRow);
+        mainPanel.Children.Add(motionStatus);
+
+        mainPanel.Children.Add(Heading("Motion script"));
+        Grid scriptHeaderRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        scriptHeaderRow.Children.Add(new TextBlock
+        {
+            Text = "Generated from manual keys. Edit and Apply, or open the full editor.",
             VerticalAlignment = VerticalAlignment.Center,
             Opacity = 0.72,
             FontSize = 12
         });
-        Button manageMotion = Tip(NewButton("Motion script…"), "Opens the motion script editor.");
-        manageMotion.Click += (_, _) => openMotion();
-        motionRow.Children.Add(manageMotion);
-        Grid.SetColumn(manageMotion, 1);
-        mainPanel.Children.Add(motionRow);
+        Button separateEditor = Tip(NewButton("Full editor…"), "Opens the motion script in a separate window.");
+        separateEditor.Click += (_, _) => openMotion();
+        scriptHeaderRow.Children.Add(separateEditor);
+        Grid.SetColumn(separateEditor, 1);
+        mainPanel.Children.Add(scriptHeaderRow);
+        mainPanel.Children.Add(scriptBox);
+        applyScriptButton.Click += (_, _) => ApplyScriptText();
+        reloadScriptButton.Click += (_, _) => ReloadScriptText();
+        Grid scriptButtonRow = ButtonRow();
+        AddRowButtons(scriptButtonRow, applyScriptButton, reloadScriptButton);
+        mainPanel.Children.Add(scriptButtonRow);
+        mainPanel.Children.Add(scriptStatus);
 
         mainPanel.Children.Add(Heading("Export settings"));
         Grid settings = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,*"), ColumnSpacing = 8, RowSpacing = 6 };
@@ -403,6 +476,9 @@ internal sealed class AnimationStudioWindow : Window
         RefreshScrubRange();
         RefreshOutputLabel();
         RefreshRenderSize(currentOptions());
+        RefreshMotionObjects();
+        RefreshMotionKeys();
+        SyncScriptBoxFromScene();
         if (!settingsLoaded)
         {
             LoadSettingsEditors();
@@ -450,6 +526,189 @@ internal sealed class AnimationStudioWindow : Window
     private void RefreshOutputLabel()
     {
         outputDirLabel.Text = "Folder: " + (outputDirectory ?? DefaultOutputDirectory());
+    }
+
+    /// <summary>Reloads the motion object picker, preserving the selection.</summary>
+    private void RefreshMotionObjects()
+    {
+        IReadOnlyList<(int Id, string Name)> objects = session.GetMotionObjects();
+        int? keep = (motionObjectBox.SelectedItem as MotionObjectChoice)?.Id ?? session.SelectedObjectId;
+        MotionObjectChoice[] items = objects.Select(entry => new MotionObjectChoice(entry.Id, entry.Name)).ToArray();
+        motionObjectBox.ItemsSource = items;
+        motionObjectBox.SelectedItem = items.FirstOrDefault(item => item.Id == keep) ?? items.FirstOrDefault();
+        motionObjectBox.IsEnabled = items.Length > 0;
+    }
+
+    /// <summary>Reloads the manual key list for the selected object.</summary>
+    private void RefreshMotionKeys()
+    {
+        if (motionObjectBox.SelectedItem is not MotionObjectChoice choice)
+        {
+            motionKeyList.ItemsSource = Array.Empty<ManualKeyChoice>();
+            motionKeyDetail.Text = session.GetMotionObjects().Count == 0
+                ? "The scene has no objects to animate."
+                : "Select an object to see its keys.";
+            captureKeyButton.IsEnabled = false;
+            deleteKeyButton.IsEnabled = false;
+            return;
+        }
+        (bool flat, string? reason, _, IReadOnlyList<ManualKeyInfo> keys) = session.GetManualKeys(choice.Id);
+        double? keepTime = (motionKeyList.SelectedItem as ManualKeyChoice)?.Key.TimeSeconds;
+        ManualKeyChoice[] items = keys.Select(key => new ManualKeyChoice(key, state.Settings.Fps)).ToArray();
+        motionKeyList.ItemsSource = items;
+        motionKeyList.SelectedItem = keepTime.HasValue
+            ? items.FirstOrDefault(item => Math.Abs(item.Key.TimeSeconds - keepTime.Value) < 1e-9)
+            : null;
+        captureKeyButton.IsEnabled = flat;
+        if (!flat)
+            motionStatus.Text = reason + " Flatten the script to edit keys manually.";
+        else if (items.Length == 0)
+            motionStatus.Text = $"No keys for {choice.Name} yet — pose it in the viewport and capture.";
+        else
+            motionStatus.Text = $"{items.Length} keys for {choice.Name}.";
+        UpdateKeyDetail();
+    }
+
+    /// <summary>Shows the selected key values and enables deletion.</summary>
+    private void UpdateKeyDetail()
+    {
+        deleteKeyButton.IsEnabled = captureKeyButton.IsEnabled && motionKeyList.SelectedItem is ManualKeyChoice;
+        if (motionKeyList.SelectedItem is not ManualKeyChoice choice)
+        {
+            motionKeyDetail.Text = motionKeyList.Items.Count == 0 ? string.Empty : "Select a key to see its values.";
+            return;
+        }
+        ManualKeyInfo key = choice.Key;
+        motionKeyDetail.Text = $"move {FormatOpt(key.Position)} · rotate {FormatOpt(key.RotationDegrees)}° · scale {FormatOpt(key.Scale)}";
+    }
+
+    private static string FormatOpt(Vec3? value) =>
+        value is Vec3 v ? $"({v.X:0.###},{v.Y:0.###},{v.Z:0.###})" : "—";
+
+    /// <summary>Reloads the script box when the scene script changed elsewhere.</summary>
+    private void SyncScriptBoxFromScene()
+    {
+        string current = session.GetMotionScript();
+        if (current == lastSceneScript)
+            return;
+        lastSceneScript = current;
+        scriptBox.Text = current;
+        scriptStatus.Text = string.IsNullOrWhiteSpace(current) ? "No script embedded." : "Script reloaded from the scene.";
+        flattenArmed = false;
+        if (poseSnapshot != null)
+            PoseScrubFrame();
+    }
+
+    /// <summary>Captures the live viewport pose as keys at the playhead.</summary>
+    private void CaptureManualKey()
+    {
+        if (motionObjectBox.SelectedItem is not MotionObjectChoice choice)
+        {
+            motionStatus.Text = "Select an object first.";
+            return;
+        }
+        StopPlayback();
+        double time = (double)scrubFrame / state.Settings.Fps;
+        try
+        {
+            (string script, int tracks, _, int pruned) = session.CaptureManualKey(choice.Id, time, poseSnapshot);
+            AfterScriptChanged(script, $"Captured {choice.Name} at {time:0.###}s ({tracks} tracks, {state.Settings.Fps} FPS).");
+            if (pruned > 0)
+                motionStatus.Text += $" Pruned {pruned} stale cast entries.";
+        }
+        catch (Exception ex) when (ex is MotionScriptException or ArgumentException or ArgumentOutOfRangeException)
+        {
+            motionStatus.Text = ex.Message;
+        }
+    }
+
+    /// <summary>Deletes the selected manual key.</summary>
+    private void DeleteManualKey()
+    {
+        if (motionObjectBox.SelectedItem is not MotionObjectChoice choice ||
+            motionKeyList.SelectedItem is not ManualKeyChoice keyChoice)
+        {
+            motionStatus.Text = "Select a key first.";
+            return;
+        }
+        StopPlayback();
+        try
+        {
+            (string script, int tracks, _) = session.DeleteManualKey(choice.Id, keyChoice.Key.TimeSeconds, poseSnapshot);
+            AfterScriptChanged(script, $"Deleted the {keyChoice.Key.TimeSeconds:0.###}s key ({tracks} tracks).");
+        }
+        catch (Exception ex) when (ex is MotionScriptException or ArgumentException)
+        {
+            motionStatus.Text = ex.Message;
+        }
+    }
+
+    /// <summary>Flattens scripted motion into editable plain keys, with confirmation.</summary>
+    private void FlattenMotion()
+    {
+        StopPlayback();
+        (bool flat, _) = session.GetMotionScriptFlatState();
+        if (!flat && !string.IsNullOrWhiteSpace(session.GetMotionScript()) && !flattenArmed)
+        {
+            flattenArmed = true;
+            motionStatus.Text = "Flatten expands subroutines into plain keys and cannot be undone. Click Flatten again to confirm.";
+            return;
+        }
+        flattenArmed = false;
+        try
+        {
+            (string script, int tracks, int keys) = session.FlattenMotionScript(poseSnapshot);
+            AfterScriptChanged(script, $"Flattened to editable keys ({tracks} tracks, {keys:N0} keys).");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or MotionScriptException)
+        {
+            motionStatus.Text = ex.Message;
+        }
+    }
+
+    /// <summary>Applies the edited script text to the timeline.</summary>
+    private void ApplyScriptText()
+    {
+        StopPlayback();
+        try
+        {
+            (int tracks, int keys, bool cleared) = session.ApplyMotionScript(scriptBox.Text ?? string.Empty, poseSnapshot);
+            lastSceneScript = session.GetMotionScript();
+            flattenArmed = false;
+            markModified();
+            RefreshAll();
+            PoseScrubFrame();
+            scriptStatus.Text = cleared
+                ? $"Script cleared; {tracks} tracks kept."
+                : $"Applied: {tracks} tracks, {keys:N0} keys.";
+        }
+        catch (MotionScriptException ex)
+        {
+            scriptStatus.Text = ex.Message;
+        }
+    }
+
+    /// <summary>Reloads the script box from the scene, discarding edits.</summary>
+    private void ReloadScriptText()
+    {
+        lastSceneScript = session.GetMotionScript();
+        scriptBox.Text = lastSceneScript;
+        flattenArmed = false;
+        scriptStatus.Text = string.IsNullOrWhiteSpace(lastSceneScript) ? "No script embedded." : "Script reloaded.";
+        RefreshMotionKeys();
+    }
+
+    /// <summary>Refreshes every motion view after the scene script changed.</summary>
+    private void AfterScriptChanged(string script, string message)
+    {
+        lastSceneScript = script;
+        scriptBox.Text = script;
+        flattenArmed = false;
+        markModified();
+        RefreshAll();
+        PoseScrubFrame();
+        motionStatus.Text = message;
+        scriptStatus.Text = "Script updated from manual keys.";
     }
 
     /// <summary>Loads the settings editors from the scene settings.</summary>
@@ -648,6 +907,9 @@ internal sealed class AnimationStudioWindow : Window
     {
         poseSnapshot = null;
     }
+
+    /// <summary>Returns the pre-scrub rest snapshot, if the timeline is posed.</summary>
+    internal IReadOnlyDictionary<int, MotionPose>? GetRestSnapshot() => poseSnapshot;
 
     /// <summary>Toggles timeline playback.</summary>
     private void TogglePlayback()

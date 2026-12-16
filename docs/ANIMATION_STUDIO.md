@@ -26,11 +26,16 @@ as a single PNG, a PNG sequence, an animated GIF, or a PNG sequence with a GIF.
   of the start radius, so 0.6 pushes to 60%). Moves ease in and out. Shots
   play back to back; a cut hides any change between them.
 - **Motion tracks** keyframe one object's transform on **global** movie
-  frames, so motion continues correctly through cuts. Tracks are derived:
-  author a [motion script](MOTION_SCRIPT.md) in **Render → Motion script…**
-  and Apply expands it into tracks at the movie frame rate, replacing them.
-  Outside the scripted range the nearest pose holds. Rotation interpolates
-  in XYZ euler; keep arcs under 180 degrees.
+  frames, so motion continues correctly through cuts. Tracks are derived
+  from the embedded [motion script](MOTION_SCRIPT.md), which the Studio
+  shows and edits in place: scrub to a time, pose the object in the
+  viewport, and **Capture key** writes plain `to` anchors into the script
+  and expands them at the movie frame rate. Editing the script text and
+  **Apply** re-expands it the same way. Outside the scripted range the
+  nearest pose holds. Rotation interpolates in XYZ euler; keep arcs under
+  180 degrees. Scripts using subroutines or `by` layers cannot take manual
+  keys until **Flatten** converts them into plain editable keys
+  (approximately, and it cannot be undone).
 - **Timeline FPS** controls preview playback and export sampling. Enter a value
   from 1 to 50 and click **Apply FPS** to update the timeline. Shot boundaries
   and playhead time are mapped to the new frame grid. Motion scripts are sampled
@@ -45,9 +50,15 @@ as a single PNG, a PNG sequence, an animated GIF, or a PNG sequence with a GIF.
 ## Workflow
 
 1. Define each camera manually or from the viewport in **Render → Cameras…**, then open the Studio.
-2. Author motion in **Render → Motion script…**: bind scene objects in the
-   cast block, compose reusable moves from move/rotate/scale primitives,
-   and Apply. Both samples drive this way.
+2. Animate objects in the Studio: pick an object, scrub the playhead, pose
+   it in the viewport, and **Capture key**. Each capture regenerates the
+   visible motion script; you can also edit that text directly and **Apply**.
+   For reusable subroutine motion, author it in **Render → Motion script…**
+   instead. Both samples drive this way. Rigged figures pose in the Animate
+   window instead: right-click the rig in the object tree (or **Object →
+   Animate…**), click a joint dot to show its gizmo and drag it, scrub the
+   window timeline, and set named pose keys; the window generates the same
+   script with `# @pose` markers and reads them back.
 3. Build shots with a name, camera, duration in seconds, move, and amount.
 4. Scrub or **Play** to preview motion in the viewport. Scrubbing poses the
    live scene and restores it when the Studio closes (**Reset pose** restores
