@@ -104,7 +104,7 @@ jobs:
   # macOS builds run here, isolated from the main build. The release job
   # waits for this job but only requires the main build to succeed (see
   # its `if` condition), so macOS artifacts are included when they
-  # succeed while a macOS failure can never block the release.
+  # succeed while a macOS failure or cancellation can never block it.
   build-macos:
     name: ${{ matrix.artifact }} (macOS, non-blocking)
     runs-on: ${{ matrix.os }}
@@ -168,7 +168,10 @@ jobs:
 
   release:
     name: Replace latest build release
-    if: ${{ github.event_name != 'pull_request' && needs.build.result == 'success' }}
+    # always(): a cancelled macOS leg skips dependents even when `if` would
+    # pass, so evaluate unconditionally. !cancelled() still respects a real
+    # run cancellation, and the build result check keeps failed builds out.
+    if: ${{ always() && !cancelled() && github.event_name != 'pull_request' && needs.build.result == 'success' }}
     needs: [build, build-macos]
     runs-on: ubuntu-latest
 
