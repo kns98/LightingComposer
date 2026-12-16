@@ -60,6 +60,16 @@ A 20-second single-shot exercise circuit at 640×360 and 12 fps. One figure work
 ./run.sh render ./models/Exercise/Exercise.lscene --timeline
 ```
 
+### Cleanup
+
+![Cleanup animation. A man tidies a room: carries a toy cube to a crate and a book to a side table, rests on the sofa, then stretches and waves.](models/Cleanup/cleanup.gif)
+
+A 34-second single-shot tidy-up at 640×360 and 12 fps. One rigged figure walks the room, bends to grab a toy cube and a book, carries them to a crate and a side table, sits on the sofa for a breather, then stands, stretches, and waves — all joint animation from a typed [motion script](models/Cleanup/Cleanup.motion) of reusable stand, step, bend, carry, sit, and wave moves. Open the [scene](models/Cleanup/Cleanup.lscene) to inspect it, or pose the figure yourself with right-click → **Animate…**.
+
+```bash
+./run.sh render ./models/Cleanup/Cleanup.lscene --timeline
+```
+
 ### Render times
 
 AMD Ryzen 3 7320U (8 threads), AMD Radeon integrated graphics, 8 GB RAM, Windows 11, .NET 10. Steady-state time per frame (median; first frame excluded as one-time scene upload).
